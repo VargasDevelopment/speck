@@ -166,7 +166,9 @@ int crumb_present_init(void) {
         const NSRect content_rect = NSMakeRect(0.0, 0.0, 960.0, 540.0);
 
         [NSApplication sharedApplication];
-        if (![NSApp setActivationPolicy:NSApplicationActivationPolicyRegular]) {
+        // A bundled application can start with the desired policy already set.
+        if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular &&
+            ![NSApp setActivationPolicy:NSApplicationActivationPolicyRegular]) {
             return CRUMB_PRESENT_ERROR;
         }
         [NSApp finishLaunching];
@@ -186,7 +188,8 @@ int crumb_present_init(void) {
         [crumb_window setContentView:crumb_view];
         [crumb_window
             setContentMinSize:NSMakeSize(320.0, 180.0)];
-        [crumb_window setTitle:@"Speck"];
+        NSString *title = [NSString stringWithUTF8String:spk_game_title];
+        [crumb_window setTitle:title.length ? title : @"Speck"];
         [crumb_window center];
         [crumb_window makeKeyAndOrderFront:nil];
         [crumb_window makeFirstResponder:crumb_view];

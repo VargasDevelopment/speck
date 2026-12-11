@@ -1,0 +1,56 @@
+import "ink.spk" as p
+
+// Tapered, forked fern leaves and pinprick spores at the edge of the lens.
+fn fern(x: i32, y: i32, dir: i32, size: i32, base: i32, tip: i32) -> void {
+    let last: i32 = x
+    for i in 0..size {
+        let px: i32 = x + dir * i * i / size
+        let py: i32 = y - i
+        let color: i32 = p::mix(base, tip, i, size)
+        p::line(last,py,px,py,color)
+        last = px
+        if i % 4 == 1 && i > size/7 {
+            let w: i32 = (size-i)/4 + 2
+            for j in 0..w {
+                p::box(px+dir*(j*2),py-j/3,2,1+(w-j)/4,color)
+                p::box(px-dir*(j/3),py-j*2,1+(w-j)/3,2,color)
+            }
+        }
+    }
+}
+
+fn reed(x: i32, y: i32, lean: i32, h: i32, color: i32) -> void {
+    for i in 0..h {
+        p::box(x+lean*i*i/(h*h),y-i,1+(h-i)/9,1,color)
+    }
+}
+
+fn lotus(x: i32, y: i32, size: i32, t: i32) -> void {
+    p::glow(x,y-size,size*6,size*4,0xff7682,80)
+    for i in -3..4 {
+        let k: i32 = 3-p::abs(i)
+        let h: i32 = 2+size+k*size/2
+        for j in 0..h {
+            let w: i32 = i32(sin(f32(j)*3.14159/f32(h))*f32(size)*0.58)
+            let c: i32 = p::mix(0xc82e62,0xffdac3,j,h)
+            let u: i32 = x+i*j*size/(h*2)
+            p::box(u-w,y-j,2*w+1,1,c)
+            if w > 0 { p::box(u-w,y-j,1,1,0xff988f) }
+        }
+    }
+    p::oval(x,y-size/2,size,1,0xff9c55,255)
+    p::box(x-1,y-size,3,size,p::MILK)
+    if t % 120 < 70 { p::star(x+size/2,y-size-t%120/6,1,p::GOLD) }
+}
+
+fn pad(x: i32,y: i32,w: i32,h: i32,c: i32) -> void {
+    p::oval(x,y+2,w+2,h,0x021323,155)
+    p::oval(x,y-1,w,h,p::mix(c,0x84ffcf,1,3),255)
+    p::oval(x,y,w,h,c,255)
+    for i in 0..w {
+        let k: i32 = i*h/(w*3)
+        p::box(x+i,y-k,1,1+k,0x082638)
+    }
+    p::line(x-w*2/3,y-h/2,x,y,p::mix(c,0x52af89,1,3))
+    p::box(x-w/3,y-h/2,2,1,0x80ded3)
+}

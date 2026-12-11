@@ -81,6 +81,12 @@ pub const FUNCTIONS: &[BuiltinFunction] = &[
         llvm_symbol: "@crumb_sin",
     },
     BuiltinFunction {
+        name: "sqrt",
+        params: &[ValueType::F32],
+        return_type: ReturnType::Value(ValueType::F32),
+        llvm_symbol: "@crumb_sqrt",
+    },
+    BuiltinFunction {
         name: "print_i32",
         params: &[ValueType::I32],
         return_type: ReturnType::Void,
@@ -103,6 +109,12 @@ pub const FUNCTIONS: &[BuiltinFunction] = &[
         params: &[const { ValueType::I32 }; 7],
         return_type: ReturnType::Void,
         llvm_symbol: "@crumb_fill_rect",
+    },
+    BuiltinFunction {
+        name: "blend_rect",
+        params: &[const { ValueType::I32 }; 8],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_blend_rect",
     },
     BuiltinFunction {
         name: "key_down",

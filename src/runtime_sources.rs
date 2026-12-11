@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -50,26 +51,31 @@ const FILES: &[(&str, &[u8])] = &[
     ),
 ];
 
-pub(crate) struct RuntimeSources {
+pub(crate) struct ScratchDir {
     pub(crate) directory: PathBuf,
 }
 
-impl RuntimeSources {
-    pub(crate) fn materialize(build_dir: &Path) -> Result<Self, String> {
+impl ScratchDir {
+    pub(crate) fn create(build_dir: &Path, prefix: &str) -> Result<Self, String> {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let sources = loop {
+        loop {
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            let directory = build_dir.join(format!(".crumb-sources-{}-{id}", std::process::id()));
-            match fs::create_dir(&directory) {
-                Ok(()) => break Self { directory },
+            let directory = build_dir.join(format!(".{prefix}-{}-{id}", std::process::id()));
+            match fs::DirBuilder::new().mode(0o700).create(&directory) {
+                Ok(()) => return Ok(Self { directory }),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => {
                     return Err(format!(
-                        "could not create runtime source directory: {error}"
+                        "could not create temporary directory `{}`: {error}",
+                        directory.display()
                     ));
                 }
             }
-        };
+        }
+    }
+
+    pub(crate) fn materialize(build_dir: &Path) -> Result<Self, String> {
+        let sources = Self::create(build_dir, "crumb-sources")?;
         for (name, contents) in FILES {
             let path = sources.directory.join(name);
             fs::create_dir_all(path.parent().expect("runtime file has a parent"))
@@ -82,7 +88,7 @@ impl RuntimeSources {
     }
 }
 
-impl Drop for RuntimeSources {
+impl Drop for ScratchDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.directory);
     }

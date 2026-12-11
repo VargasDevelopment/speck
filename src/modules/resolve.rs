@@ -292,7 +292,7 @@ impl Resolver<'_> {
                     self.expression(arg);
                 }
             }
-            ExprKind::I32(_) | ExprKind::F32(_) | ExprKind::Bool(_) => {}
+            ExprKind::ArraySeed(_) | ExprKind::I32(_) | ExprKind::F32(_) | ExprKind::Bool(_) => {}
         }
     }
 }

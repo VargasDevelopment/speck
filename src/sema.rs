@@ -7,6 +7,7 @@ use crate::ast::{
 use crate::builtins;
 use crate::diagnostic::{Diagnostic, Span};
 
+mod array_seed;
 mod constants;
 mod struct_graph;
 mod type_resolution;
@@ -525,7 +526,11 @@ fn validate_compile_time_structure(
         ExprKind::Field { base, .. } => {
             valid &= validate_compile_time_structure(base, globals, description, diagnostics);
         }
-        ExprKind::I32(_) | ExprKind::F32(_) | ExprKind::Bool(_) | ExprKind::Variable(_) => {}
+        ExprKind::ArraySeed(_)
+        | ExprKind::I32(_)
+        | ExprKind::F32(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Variable(_) => {}
     }
     valid
 }
@@ -848,7 +853,10 @@ impl<'a> FunctionChecker<'a> {
                     statement.span,
                 ),
                 (ReturnType::Value(expected), Some(value)) => {
-                    match if matches!(value.kind, ExprKind::ArrayLiteral(_)) {
+                    match if matches!(
+                        value.kind,
+                        ExprKind::ArrayLiteral(_) | ExprKind::ArraySeed(_)
+                    ) {
                         self.require_value_as(value, &expected, "return")
                             .map(ReturnType::Value)
                     } else {
@@ -888,7 +896,7 @@ impl<'a> FunctionChecker<'a> {
                 Some(ValueType::F32.into())
             }
             ExprKind::Bool(_) => Some(ValueType::Bool.into()),
-            ExprKind::ArrayLiteral(_) => {
+            ExprKind::ArraySeed(_) | ExprKind::ArrayLiteral(_) => {
                 self.error(
                     "array literal requires an explicit array type annotation",
                     expression.span,
@@ -1111,6 +1119,13 @@ impl<'a> FunctionChecker<'a> {
         description: &str,
     ) -> Option<ValueType> {
         if expected.has_invalid_array_length() {
+            return Some(expected.clone());
+        }
+        if let ExprKind::ArraySeed(seed) = &expression.kind {
+            if let Err(message) = seed.validate(expected, self.structs) {
+                self.error(message, expression.span);
+                return None;
+            }
             return Some(expected.clone());
         }
         if let ExprKind::ArrayLiteral(elements) = &expression.kind {

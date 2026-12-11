@@ -249,3 +249,37 @@ through libSystem. A game using sine therefore depends on the host math
 library rather than shipping a private approximation. The [Linux C library
 reference](https://www.man7.org/linux/man-pages/man3/sinf.3.html) documents
 that link dependency and nonfinite input behavior.
+
+## Hellbender on Apple silicon
+
+A complete local build of [Hellbender](../games/hellbender/README.md) on
+macOS ARM64, with a macOS 14.0 deployment target and the macOS 27.0 SDK,
+measured as follows.
+
+| Artifact | Bytes |
+| --- | ---: |
+| Standalone native executable before bundle signing | 193,520 |
+| Executable inside the ad hoc signed bundle | 210,544 |
+| Application icon | 86,716 |
+| Property list, license and signature resources | 4,461 |
+| All files in the extracted application | 301,721 |
+| ZIP archive | 123,928 |
+
+These are separate measurements of one build. The bundle includes the
+executable, icon, property list, MIT license and signature resources. The ZIP is an
+alternative way to carry that bundle. Neither needs the game sources,
+artwork files, an external soundtrack, FFmpeg or the compiler at launch.
+The game uses the host's AppKit, CoreGraphics, AudioToolbox, Foundation,
+CoreFoundation, Objective-C runtime and libSystem. As in the other measurements,
+the OS is an external requirement. Signing, the toolchain and archive metadata
+can affect byte counts.
+
+```sh
+games/hellbender/package-mac.sh
+wc -c build/Hellbender-mac-arm64.zip
+stage=$(mktemp -d)
+ditto -xk build/Hellbender-mac-arm64.zip "$stage"
+find "$stage/Hellbender.app" -type f -exec wc -c {} +
+otool -L "$stage/Hellbender.app/Contents/MacOS/Hellbender"
+codesign --verify --strict "$stage/Hellbender.app"
+```

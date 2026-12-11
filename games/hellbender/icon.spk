@@ -1,0 +1,27 @@
+game "Hellbender icon" resolution(112,112)
+import "src/ink.spk" as p
+import "src/portrait.spk" as newt
+
+start {}
+update(dt: f32) {}
+draw {
+    p::fade(0,112,0x144165,0x051226)
+    p::glow(52,55,60,61,p::MINT,132)
+    p::disc(50,55,40,0xffedb1)
+    p::star(88,26,5,p::MILK)
+    p::star(98,40,2,p::GOLD)
+    p::disc(7,89,38,0x170d20)
+    p::disc(8,90,36,0xff7023)
+    p::disc(11,78,25,0xffa72d)
+    newt::spot(16,84,5)
+    newt::spot(31,92,4)
+    newt::spot(8,72,3)
+    newt::head(44,57,0)
+    for j in 0..112 {
+        for i in 0..112 {
+            let dx: i32 = p::abs(i*2-111)-70
+            let dy: i32 = p::abs(j*2-111)-70
+            if dx > 0 && dy > 0 && dx*dx+dy*dy > 41*41 { p::box(i,j,1,1,0xff00ff) }
+        }
+    }
+}

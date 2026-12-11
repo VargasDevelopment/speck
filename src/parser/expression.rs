@@ -1,5 +1,5 @@
 use super::{Parser, limits};
-use crate::ast::{BinaryOp, Expr, ExprKind, FieldInitializer, UnaryOp, ValueType};
+use crate::ast::{ArraySeed, BinaryOp, Expr, ExprKind, FieldInitializer, UnaryOp, ValueType};
 use crate::diagnostic::{Diagnostic, Span};
 use crate::lexer::TokenKind;
 
@@ -173,6 +173,10 @@ impl Parser {
                 kind: ExprKind::Bool(matches!(token.kind, TokenKind::True)),
                 span: token.span,
             }),
+            TokenKind::String(text) => self.checked(Expr {
+                kind: ExprKind::ArraySeed(ArraySeed::Text(text)),
+                span: token.span,
+            }),
             TokenKind::LeftBracket => self.array_literal(token.span),
             TokenKind::Identifier(name) => self.named_expression(name, token.span),
             TokenKind::I32 | TokenKind::F32 => self.conversion(token),
@@ -189,6 +193,15 @@ impl Parser {
     }
 
     fn array_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        if self.take(&TokenKind::DotDot) {
+            let end = self
+                .expect(&TokenKind::RightBracket, "expected `]` after `..`")?
+                .span;
+            return self.checked(Expr {
+                kind: ExprKind::ArraySeed(ArraySeed::Zero),
+                span: start.merge(end),
+            });
+        }
         let mut elements = Vec::new();
         if !self.at(&TokenKind::RightBracket) {
             loop {

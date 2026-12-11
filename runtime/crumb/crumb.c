@@ -89,7 +89,9 @@ static int crumb_wait_for_next_frame(struct timespec *deadline) {
 #endif
 
 static int crumb_frame_limit(void) {
-#if defined(CRUMB_DEVELOPMENT) || defined(CRUMB_COCOA)
+#if defined(CRUMB_REPLAY)
+    return 0; /* The last input record requests a stop after presentation. */
+#elif defined(CRUMB_DEVELOPMENT) || defined(CRUMB_COCOA)
     const char *text = getenv("SPECK_FRAME_LIMIT");
     char *end = NULL;
     long value;
@@ -121,6 +123,8 @@ int crumb_init(void) {
 float crumb_frame_delta(void) { return 1.0f / 60.0f; }
 
 float crumb_sin(float angle) { return sinf(angle); }
+
+float crumb_sqrt(float value) { return sqrtf(value); }
 
 void crumb_source_location(const char *path, int line, int column) {
     fprintf(stderr, "%s:%d:%d: ", path, line, column);

@@ -41,7 +41,11 @@ pub(super) fn check_expression(expression: &Expr, nesting: usize) -> Result<(), 
             ExprKind::StructLiteral { fields, .. } => {
                 pending.extend(fields.iter().map(|field| (&field.value, depth)));
             }
-            ExprKind::I32(_) | ExprKind::F32(_) | ExprKind::Bool(_) | ExprKind::Variable(_) => {}
+            ExprKind::ArraySeed(_)
+            | ExprKind::I32(_)
+            | ExprKind::F32(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Variable(_) => {}
         }
     }
     Ok(())

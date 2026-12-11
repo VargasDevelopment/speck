@@ -266,6 +266,7 @@ pub enum ExprKind {
     F32(f32),
     Bool(bool),
     ArrayLiteral(Vec<Expr>),
+    ArraySeed(ArraySeed),
     StructLiteral {
         name: String,
         fields: Vec<FieldInitializer>,
@@ -297,6 +298,13 @@ pub enum ExprKind {
         target: ValueType,
         args: Vec<Expr>,
     },
+}
+
+/// Compact literals whose capacity comes from the surrounding array type.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ArraySeed {
+    Zero,
+    Text(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

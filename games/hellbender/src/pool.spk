@@ -1,0 +1,587 @@
+import "wake.spk" as w
+import "song.spk" as song
+
+const TITLE: i32 = 0
+const SWIM: i32 = 1
+const PAUSE: i32 = 2
+const MOLT: i32 = 3
+const LOST: i32 = 4
+const DAWN: i32 = 5
+const GUIDE: i32 = 6
+const CLEAR: i32 = 7
+
+const SEED: i32 = 0
+const BLOOM: i32 = 1
+const LEECH: i32 = 2
+const BELL: i32 = 3
+const SKATER: i32 = 4
+const TWIN: i32 = 5
+const KING: i32 = 6
+const MOTH: i32 = 7
+const ABYSS: i32 = 8
+const NAMES: [[i32; 40]; 12] = [
+    "FIRST LIGHT", "THE NURSERY", "LEECH WATER", "THE REED KING",
+    "GLASS MARSH", "SILK SISTERS", "THE SPINDLE", "THE SILK MOTH",
+    "SALT VEINS", "WIDOW POOL", "THE LAST BELL", "THE MOUTH OF NIGHT"
+]
+const MODES: [[i32; 40]; 3] = ["STILLWATER", "CURRENT", "DELUGE"]
+
+struct Spirit {
+    kind: i32
+    pos: w::Point
+    home: w::Point
+    drift: w::Point
+    hp: i32
+    age: i32
+    wait: i32
+    hit: i32
+    cycle: i32
+}
+struct Thorn { pos: w::Point drift: w::Point life: i32 }
+struct Spark { pos: w::Point drift: w::Point life: i32 color: i32 }
+const SLOTS: i32 = 10
+const SHOTS: i32 = 112
+const DUST: i32 = 150
+let foes: [Spirit; SLOTS] = [..]
+let shots: [Thorn; SHOTS] = [..]
+let dust: [Spark; DUST] = [..]
+let shot_index: i32 = 0
+let speck: i32 = 0
+let mode: i32 = TITLE
+let age: i32 = 0
+let guide_from: i32 = TITLE
+let tick: i32 = 0
+let room: i32 = 0
+let wave: i32 = 0
+let waves: i32 = 1
+let time: i32 = 0
+let difficulty: i32 = 1
+let records: [i32; 3] = [..]
+let crowns: [bool; 3] = [..]
+let score: i32 = 0
+let record: bool = false
+let written: bool = true
+let health: i32 = 5
+let hearts: i32 = 5
+let safe: i32 = 0
+let injury: i32 = 0
+let chain: i32 = 0
+let window: i32 = 0
+let best_chain: i32 = 0
+let clutch: i32 = 0
+let pearl: w::Point = w::HOME
+let ripe: bool = false
+let light: i32 = 0
+let choice: i32 = 0
+let skins: [i32; 5] = [..]
+let caught: i32 = 0
+let linked: i32 = 0
+let bonus: i32 = 0
+let message: i32 = 0
+let mercy: i32 = 0
+let lit: i32 = 0
+let perfect: bool = true
+
+fn change(next: i32) -> void {
+    mode = next
+    age = 0
+}
+
+fn restore() -> void {
+    for i in 0..3 {
+        crowns[i] = load_i32(4+i, 0) == 1
+        let n: i32 = load_i32(i, 0)
+        if n > 0 { records[i] = n }
+    }
+    song::muted = load_i32(3, 0) == 1
+}
+
+fn scatter(where: w::Point, color: i32, amount: i32) -> void {
+    for i in 0..amount {
+        let a: f32 = f32(i) * 2.4 + f32(tick % 16)
+        let speed: f32 = 0.6 + f32((i * 7 + speck) % 17) * 0.17
+        dust[speck] = Spark { pos: where drift: w::radial(a, speed) life: 16 + speck % 19 color: color }
+        speck = (speck + 1) % DUST
+    }
+}
+
+fn drift() -> void {
+    for i in 0..DUST {
+        if dust[i].life > 0 {
+            dust[i].life -= 1
+            dust[i].pos = w::add(dust[i].pos, dust[i].drift)
+            dust[i].drift = w::scale(dust[i].drift, 0.93)
+        }
+    }
+}
+
+fn summon(slot: i32, kind: i32, x: i32, y: i32) -> void {
+    if wave == 1 && kind != TWIN { y = 288-y }
+    let p: w::Point = w::point(f32(x), f32(y))
+    let hp: i32 = 1
+    if kind >= KING { hp = 4 + room / 4 + difficulty - 1 }
+    foes[slot] = Spirit {
+        kind: kind pos: p home: p drift: w::point(0.0, 0.0) hp: hp
+        age: 0 wait: 91 + slot * 20 hit: 0 cycle: 0
+    }
+    scatter(p, 0xff677b, 12)
+}
+
+// Each formation is authored in pond coordinates. Paired sisters always
+// occupy the first two slots. They can only be freed in the same knot.
+fn formation() -> void {
+    foes = [..]
+    shots = [..]
+    shot_index = 0
+    time = 0
+    linked = 0
+    w::clear_path()
+    if room == 0 {
+        summon(0, SEED, 240, 143)
+        return
+    }
+    if room % 4 == 3 {
+        summon(0, KING + room / 4, 240, 141)
+        return
+    }
+    if room == 1 {
+        summon(0, BLOOM, 155, 110)
+        summon(1, BLOOM, 320, 175)
+        if wave == 1 { summon(2, BLOOM, 215, 135) }
+    }
+    if room == 2 {
+        summon(0, LEECH, 81, 164)
+        summon(1, LEECH, 376, 97)
+        if wave == 1 {
+            summon(2, BLOOM, 253, 190)
+            summon(3, LEECH, 392, 186)
+        }
+    }
+    if room == 4 {
+        summon(0, SKATER, 121, 108)
+        summon(1, SKATER, 366, 181)
+        if wave == 1 {
+            summon(2, LEECH, 349, 100)
+            summon(3, BLOOM, 216, 155)
+        }
+    }
+    if room == 5 || room == 6 || room == 9 {
+        let x: i32 = 215
+        if wave == 1 { x = 118 }
+        summon(0, TWIN, x, 133)
+        summon(1, TWIN, x + 63, 151)
+        if wave == 1 || room > 5 { summon(2, SKATER, 366, 130) }
+        if room >= 6 {
+            summon(3, BLOOM, 156, 198)
+            summon(4, LEECH, 83, 95)
+        }
+        if room == 9 { summon(5, BELL, 317, 183) }
+    }
+    if room == 8 || room == 10 {
+        summon(0, BELL, 142, 155)
+        summon(1, BELL, 331, 103)
+        summon(2, LEECH, 314, 169)
+        if wave == 1 || room == 10 { summon(3, SKATER, 133, 88) }
+        if room == 10 {
+            summon(4, BLOOM, 242, 166)
+            summon(5, LEECH, 397, 177)
+        }
+    }
+    if difficulty == 2 { summon(7, LEECH, 254, 83) }
+}
+
+fn begin() -> void {
+    wave = 0
+    waves = 2
+    if room == 0 || room % 4 == 3 { waves = 1 }
+    w::reset()
+    if room != 0 { w::head = w::point(240.0, 224.0) }
+    safe = 78
+    injury = 0
+    window = 0
+    chain = 0
+    message = 0
+    lit = 0
+    perfect = true
+    ripe = room > 0
+    pearl = w::point(96.0 + f32(room * 71 % 290), 83.0 + f32(room * 53 % 113))
+    if room % 4 == 3 { pearl = w::point(97.0, 101.0) }
+    dust = [..]
+    formation()
+    change(SWIM)
+}
+
+fn dive() -> void {
+    room = 0
+    score = 0
+    health = 6 - difficulty
+    if difficulty == 0 { health = 8 }
+    hearts = health
+    best_chain = 0
+    clutch = 0
+    light = 0
+    record = false
+    written = true
+    skins = [..]
+    mercy = 0
+    w::limit = 144
+    w::span = 11.0
+    w::recovery = 88
+    if difficulty == 0 { w::span = 16.0 }
+    begin()
+}
+
+fn heal(amount: i32) -> void {
+    health += amount
+    if health > hearts { health = hearts }
+}
+
+fn finish(next: i32) -> void {
+    if next == DAWN {
+        crowns[difficulty] = true
+        written = save_i32(4+difficulty, 1)
+    }
+    if score > records[difficulty] {
+        records[difficulty] = score
+        written = save_i32(difficulty, score) && written
+        record = true
+    }
+    change(next)
+}
+
+fn molt() -> void {
+    let tier: i32 = room / 2 - 1
+    skins[tier] = choice + 1
+    if tier == 0 {
+        if choice == 0 { w::limit = 200 } else { w::recovery = 44 }
+    }
+    if tier == 1 {
+        if choice == 0 {
+            hearts += 2
+            heal(2)
+        }
+    }
+    if tier == 2 && choice == 0 { w::span += 10.0 }
+    if tier == 4 && choice == 0 { mercy = 1 }
+    song::chime(9, 0.5)
+    begin()
+}
+
+fn advance() -> void {
+    clutch += 1
+    if perfect { score += 200 }
+    if difficulty == 0 { heal(2) }
+    if room%4 == 3 { heal(2) }
+    if room == 11 {
+        score += health * 250
+        finish(DAWN)
+        return
+    }
+    room += 1
+    if room % 2 == 0 {
+        heal(1)
+        choice = 0
+        change(MOLT)
+    } else { begin() }
+}
+
+fn hurt() -> void {
+    if safe > 0 || w::dash > 0 { return }
+    perfect = false
+    health -= 1
+    safe = 127
+    injury = 26
+    chain = 0
+    window = 0
+    song::sting()
+    scatter(w::head, 0xff4d57, 28)
+    if health == 0 {
+        if mercy == 1 {
+            health = 3
+            mercy = 0
+            shots = [..]
+        } else { finish(LOST) }
+    }
+}
+
+fn move_foe(s: Spirit, i: i32) -> Spirit {
+    let t: f32 = f32(s.age)
+    if s.kind == LEECH {
+        let toward: w::Point = w::unit(w::diff(w::head, s.pos))
+        let speed: f32 = 0.53 + 0.13 * f32(difficulty) + 0.18 * sin(t * 0.084)
+        s.drift = w::add(w::scale(s.drift, 0.96), w::scale(toward, speed * 0.04))
+        s.pos = w::add(s.pos, s.drift)
+    }
+    if s.kind == SKATER {
+        if s.wait == 32 { s.drift = w::unit(w::diff(w::head, s.pos)) }
+        if s.wait <= 0 && s.wait > -26 {
+            s.pos = w::add(s.pos, w::scale(s.drift, 5.0))
+        }
+        if s.wait <= -26 { s.wait = 115 }
+    }
+    if s.kind == TWIN {
+        s.pos.x = s.home.x + 17.0 * sin(t * 0.021)
+        s.pos.y = s.home.y + 22.0 * sin(t * 0.018 + f32(i) * 3.14159)
+    }
+    if s.kind >= KING {
+        let width: f32 = 45.0 + f32(s.kind - KING) * 16.0
+        s.pos.x = 240.0 + width * sin(t * 0.012)
+        s.pos.y = 140.0 + 32.0 * sin(t * 0.021)
+    }
+    s.pos.x = w::clamp(s.pos.x, 50.0, 430.0)
+    s.pos.y = w::clamp(s.pos.y, 68.0, 221.0)
+    return s
+}
+
+fn bolt(p: w::Point, v: w::Point) -> void {
+    shots[shot_index] = Thorn { pos: p drift: v life: 390 }
+    shot_index = (shot_index + 1) % SHOTS
+}
+
+fn fan(p: w::Point, count: i32, speed: f32, offset: f32) -> void {
+    for i in 0..count {
+        bolt(p, w::radial(offset + f32(i) * 6.283185 / f32(count), speed))
+    }
+}
+
+fn fire(s: Spirit) -> Spirit {
+    let speed: f32 = 0.70 + 0.21 * f32(difficulty)
+    let aim: w::Point = w::unit(w::diff(w::head, s.pos))
+    if s.kind == BLOOM || s.kind == TWIN {
+        bolt(s.pos, w::scale(aim, 1.38 * speed))
+        s.wait = 194 - difficulty * 28
+    }
+    if s.kind == BELL || s.kind >= KING {
+        let n: i32 = 6
+        if s.kind >= KING { n = 8 + (s.kind - KING) * 2 }
+        if s.kind == MOTH && s.cycle % 2 == 1 {
+            for i in -2..3 {
+                let wing: w::Point = w::point(-aim.y, aim.x)
+                bolt(s.pos, w::scale(w::add(aim, w::scale(wing, f32(i) * 0.34)), 1.8 * speed))
+            }
+        } else {
+            fan(s.pos, n, speed, f32(s.cycle % 13) * 0.38)
+        }
+        s.cycle += 1
+        s.wait = 150
+        if s.kind >= KING { s.wait = 115 - difficulty * 15 - (s.kind - KING) * 12 }
+        if s.kind == ABYSS && s.cycle % 2 == 1 {
+            bolt(s.pos, w::scale(aim, 2.0 * speed))
+        }
+    }
+    return s
+}
+
+fn danger() -> void {
+    for i in 0..SLOTS {
+        let s: Spirit = foes[i]
+        if s.hp > 0 {
+            if s.hit > 0 { s.hit -= 1 }
+            if s.kind != SEED && s.kind != LEECH { s.wait -= 1 }
+            if s.wait == 0 { s = fire(s) }
+            s = move_foe(s, i)
+            if s.age > 42 && s.hit == 0 && s.kind != SEED {
+                let radius: f32 = 12.0
+                if s.kind >= KING { radius = 18.0 }
+                if w::near(s.pos, w::head, radius) { hurt() }
+            }
+            s.age += 1
+            foes[i] = s
+        }
+    }
+    for i in 0..SHOTS {
+        if shots[i].life > 0 {
+            shots[i].pos = w::add(shots[i].pos, shots[i].drift)
+            let p: w::Point = shots[i].pos
+            shots[i].life -= 1
+            if p.x < 8.0 || p.y < 26.0 || p.x > 472.0 || p.y > 261.0 {
+                shots[i].life = 0
+            }
+            if w::near(p, w::head, 7.0) {
+                hurt()
+                shots[i].life = 0
+            }
+        }
+    }
+}
+
+fn snare() -> void {
+    let hits: i32 = 0
+    let sparks: i32 = 0
+    let pair: bool = foes[0].kind == TWIN && foes[0].hp > 0
+    let both: bool = pair && w::inside(foes[0].pos) && w::inside(foes[1].pos)
+    for i in 0..SLOTS {
+        let s: Spirit = foes[i]
+        if s.hp > 0 && w::inside(s.pos) {
+            if s.kind == TWIN && !both {
+                linked = 110
+            } else {
+                hits += 1
+                s.hp -= 1
+                s.hit = 32
+                if s.kind >= KING {
+                    if skins[4] == 2 { s.hp -= 1 }
+                    if s.hp > 0 {
+                        // A boss sheds a brood on alternate wounds.
+                        if s.hp % 2 == 0 {
+                            let side: i32 = 80
+                            if w::head.x < 240.0 { side = 400 }
+                            let kind: i32 = LEECH
+                            if s.kind == MOTH { kind = SKATER }
+                            if s.kind == ABYSS { kind = BELL }
+                            summon(1 + s.hp / 2, kind, side, 128)
+                        }
+                        s.wait = 56
+                    } else {
+                        foes = [..]
+                    }
+                }
+                foes[i] = s
+                scatter(s.pos, 0xffc05c, 23)
+                scatter(s.pos, 0xff7281, 13)
+            }
+        }
+    }
+    for i in 0..SHOTS {
+        if shots[i].life > 0 && w::inside(shots[i].pos) {
+            scatter(shots[i].pos, 0x95fff0, 4)
+            shots[i].life = 0
+            sparks += 1
+        }
+    }
+    // A dangerous catch is a second way to earn light. Neutral loops
+    // can deflect thorns, but stalling for respawns never farms points.
+    let gathered: bool = hits > 0 && sparks >= 2
+    let gold: i32 = 0
+    if ripe && w::inside(pearl) {
+        scatter(pearl, 0xf8ffae, 26)
+        ripe = false
+        gathered = true
+        gold = 125
+    }
+    if gathered {
+        light += 1
+        lit = 75
+        if light % 3 == 0 { heal(1) }
+        song::chime(10,0.28)
+    }
+    caught = hits + sparks + gold
+    if caught == 0 {
+        song::chime(1, 0.1)
+        return
+    }
+    if hits > 0 {
+        chain += hits
+        if chain > 8 { chain = 8 }
+        window = 280
+        if chain > best_chain { best_chain = chain }
+        if skins[2] == 2 { w::rest = 0 }
+        if skins[3] == 1 && hits > 1 { heal(1) }
+        if skins[3] == 2 {
+            for i in 0..SHOTS {
+                if shots[i].life > 0 {
+                    shots[i].life = 0
+                    sparks += 1
+                }
+            }
+        }
+    }
+    bonus = gold
+    if hits > 0 { bonus += hits * 100 * chain + sparks * 25 }
+    score += bonus
+    if bonus > 0 { message = 51 } else { message = 0 }
+    song::chime(3 + chain, 0.52)
+}
+
+fn swim(x: i32, y: i32, burst: bool) -> void {
+    time += 1
+    if safe > 0 { safe -= 1 }
+    if injury > 0 { injury -= 1 }
+    if window > 0 { window -= 1 } else { chain = 0 }
+    if message > 0 { message -= 1 }
+    if linked > 0 { linked -= 1 }
+    if lit > 0 { lit -= 1 }
+    if w::swim(x, y, burst) { snare() }
+    if w::dash == 13 {
+        song::stroke()
+        scatter(w::head, 0xb4ffea, 17)
+    }
+    if w::dash > 0 && skins[1] == 2 {
+        for i in 0..SHOTS {
+            if shots[i].life > 0 && w::near(w::head, shots[i].pos, 47.0) {
+                scatter(shots[i].pos, 0x95fff0, 4)
+                shots[i].life = 0
+            }
+        }
+    }
+    let alive: bool = false
+    for i in 0..SLOTS {
+        if foes[i].hp > 0 { alive = true }
+    }
+    if !alive {
+        shots = [..]
+        change(CLEAR)
+        return
+    }
+    danger()
+}
+
+fn step(x: i32, y: i32, accept: bool, burst: bool, back: bool, help: bool) -> void {
+    tick = (tick + 1) % 360000
+    age += 1
+    if mode == GUIDE {
+        if back || help || accept { change(guide_from) }
+        return
+    }
+    if mode == TITLE {
+        if help { guide_from = TITLE change(GUIDE) return }
+        if back { quit() return }
+        if x != 0 {
+            difficulty = (difficulty + x + 3) % 3
+            song::chime(3 + difficulty, 0.35)
+        }
+        if accept || burst {
+            song::chime(6,0.38)
+            dive()
+        }
+        return
+    }
+    if mode == PAUSE {
+        if back || accept { change(SWIM) }
+        if help { guide_from = PAUSE change(GUIDE) }
+        return
+    }
+    if mode == SWIM && back { change(PAUSE) return }
+    if mode == MOLT {
+        if x != 0 {
+            choice = (x+1)/2
+            song::chime(6 + choice, 0.4)
+        }
+        if age > 12 && accept { molt() }
+        return
+    }
+    if mode == LOST || mode == DAWN {
+        if back { change(TITLE) }
+        if age > 32 && accept { dive() }
+        return
+    }
+    drift()
+    if mode == CLEAR {
+        if message > 0 { message -= 1 }
+        if w::flash > 0 { w::flash -= 1 }
+        if age == 10 { song::chime(8, 0.45) }
+        if age == 21 { song::chime(10, 0.43) }
+        if wave + 1 < waves {
+            if age >= 42 {
+                wave += 1
+                formation()
+                safe = 52
+                change(SWIM)
+            }
+        } else {
+            if age >= 126 || (age > 26 && accept) { advance() }
+        }
+        return
+    }
+    swim(x, y, burst)
+}

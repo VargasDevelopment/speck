@@ -1,0 +1,41 @@
+import "ink.spk" as p
+import "type.spk" as f
+import "wake.spk" as w
+import "pool.spk" as g
+import "title.spk" as title
+import "river.spk" as river
+import "swimmer.spk" as hero
+import "spirits.spk" as spirits
+import "panels.spk" as ui
+import "brood.spk" as brood
+
+fn paint() -> void {
+    if g::mode == g::TITLE { title::scene(g::tick) return }
+    if g::mode == g::DAWN {
+        brood::sunrise(g::age)
+        return
+    }
+    let t: i32 = g::time
+    river::paint(g::room/4,t)
+    if g::mode == g::GUIDE { ui::guide(g::tick) return }
+    if g::mode == g::MOLT { ui::molt() return }
+    hero::closure()
+    hero::thread(t)
+    ui::hint(t)
+    spirits::paint(t)
+    hero::body(t)
+    if g::message > 0 {
+        let y: i32 = i32(w::seal[0].y)-18-(51-g::message)/3
+        if y < 26 { y += 52 }
+        let x: i32 = i32(w::seal[0].x)
+        f::number(g::bonus,x+10,y,1,p::MILK)
+    }
+    if g::injury > 0 { p::veil(0,0,480,270,p::ROSE,g::injury*3) }
+    if g::mode == g::CLEAR {
+        if g::wave+1 == g::waves { brood::hatch() }
+        ui::clear()
+    }
+    ui::hud()
+    if g::mode == g::PAUSE { ui::pause() }
+    if g::mode == g::LOST { ui::loss() }
+}

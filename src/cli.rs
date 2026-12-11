@@ -7,13 +7,30 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod replay;
+
 use crate::{CheckedProgram, analyze_path, codegen, dev, toolchain};
 
 pub fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = args.into_iter().collect();
     match args.as_slice() {
         [_program, command, source] if command == "check" => check(Path::new(source)),
-        [_program, command, source] if command == "build" => build(Path::new(source)),
+        [_program, command, source] if command == "build" => build(Path::new(source), Build::Ppm),
+        [_program, command, source, flag] if command == "build" && flag == "--native" => {
+            build(Path::new(source), Build::Native)
+        }
+        [_program, command, flag, source] if command == "build" && flag == "--native" => {
+            build(Path::new(source), Build::Native)
+        }
+        [_program, command, source, keys] if command == "replay" => {
+            match replay::Tape::read(Path::new(keys)) {
+                Ok(tape) => build(Path::new(source), Build::Replay(tape)),
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    ExitCode::from(2)
+                }
+            }
+        }
         [_program, command, rest @ ..] if command == "dev" => development(rest),
         [_program, command, rest @ ..] if command == "run" => native(rest),
         [_program, flag] if flag == "--help" || flag == "-h" => {
@@ -27,7 +44,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         _ => {
             eprintln!(
                 "error: expected `speck check <game.spk>`, `speck build <game.spk>`, \
-                 `speck dev <game.spk>`, or `speck run <game.spk>`\n"
+                 `speck replay <game.spk> <keys>`, `speck dev <game.spk>`, or `speck run <game.spk>`\n"
             );
             print_help();
             ExitCode::from(2)
@@ -356,7 +373,13 @@ fn parse_dev_args(args: &[OsString]) -> Result<(PathBuf, dev::Options), String> 
         .ok_or_else(|| "expected `speck dev <game.spk>`".into())
 }
 
-fn build(path: &Path) -> ExitCode {
+enum Build {
+    Ppm,
+    Native,
+    Replay(replay::Tape),
+}
+
+fn build(path: &Path, output: Build) -> ExitCode {
     let program = match read_program(path) {
         Ok(program) => program,
         Err(status) => return status,
@@ -375,8 +398,30 @@ fn build(path: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let llvm_ir = codegen::llvm::emit_for_target(&program, Some(environment.llvm_target_triple()));
-    match toolchain::build(path, &llvm_ir, &environment, program.ast().resolution) {
+    let target = Some(environment.llvm_target_triple());
+    if let Build::Replay(tape) = output {
+        let llvm_ir = codegen::llvm::emit_for_development(&program, target);
+        let result =
+            toolchain::build_for_replay(path, &llvm_ir, &environment, program.ast().resolution)
+                .and_then(|artifacts| tape.run(&artifacts.executable));
+        return match result {
+            Ok(()) => {
+                println!("Replay frame: build/frame.ppm");
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("error: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let llvm_ir = codegen::llvm::emit_for_target(&program, target);
+    let compile = if matches!(output, Build::Native) {
+        toolchain::build_for_native
+    } else {
+        toolchain::build
+    };
+    match compile(path, &llvm_ir, &environment, program.ast().resolution) {
         Ok(artifacts) => {
             println!("Built: {}", display_path(&artifacts.executable).display());
             println!("LLVM IR: {}", display_path(&artifacts.llvm_ir).display());
@@ -418,7 +463,7 @@ fn display_path(path: &Path) -> PathBuf {
 
 fn print_help() {
     println!(
-        "Speck — a tiny language for tiny games.\n\nUsage:\n  speck check <game.spk>\n  speck build <game.spk>\n  speck dev <game.spk> [--watch] [--bind IP] [--port PORT] [--frames COUNT]\n  speck run <game.spk> [--frames COUNT]\n\nCommands:\n  check    Check source without native tools or build artifacts\n  build    Check, compile, and link a game with headless/PPM CRuMB\n  dev      Run a native game with the development browser presenter\n  run      Build and run a game with the native macOS Cocoa presenter"
+        "Speck — a tiny language for tiny games.\n\nUsage:\n  speck check <game.spk>\n  speck build <game.spk> [--native]\n  speck replay <game.spk> <keys>\n  speck dev <game.spk> [--watch] [--bind IP] [--port PORT] [--frames COUNT]\n  speck run <game.spk> [--frames COUNT]\n\nCommands:\n  check    Check source without native tools or build artifacts\n  build    Build a headless game or a standalone macOS window with --native\n  replay   Play a keyboard script and capture the final frame\n  dev      Run a native game with the development browser presenter\n  run      Build and run a game with the native macOS Cocoa presenter"
     );
 }
 

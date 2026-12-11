@@ -24,6 +24,27 @@ LLVM and the Speck compiler are development-time tools. They are not intended
 to ship with a compiled game; the build output is a native executable linked
 with CRuMB.
 
+## Play Hellbender
+
+[Hellbender](games/hellbender/README.md) is Speck’s official showcase game. Swim around the river spirits and cross your wake to catch them.
+Speck draws the artwork, plays the music and runs every mechanic.
+
+[![Hellbender at the moonlit river](games/hellbender/docs/title.png)](games/hellbender/README.md)
+
+```sh
+# Apple silicon Mac, with audio
+cargo run -- run games/hellbender/hellbender.spk
+
+# Browser development viewer on either supported host
+cargo run -- dev games/hellbender/hellbender.spk
+
+# Play the first rescue headlessly and inspect build/frame.ppm
+cargo run -- replay games/hellbender/hellbender.spk games/hellbender/tests/first-light.keys
+```
+
+Press Enter to dive. Swim with WASD or the arrows and dash with Space.
+H opens the field guide from the title.
+
 ## Quick start
 
 The current slice supports native builds on Linux x86-64 and macOS ARM64. It
@@ -104,12 +125,20 @@ build games after its original checkout is moved or removed; the host Clang
 and linker requirements still apply. Runtime source edits take effect after
 rebuilding the compiler.
 
+`speck build game.spk --native` produces a standalone `build/game_native`
+windowed executable on macOS ARM64 without launching it or embedding development
+source paths. The window uses the game title. `speck run` uses the same output
+name and rebuilds with diagnostics before launching.
+
+[`speck replay`](docs/replay.md) captures the last frame of a keyboard script.
+Replay builds use fresh temporary saves, independently of player records.
+
 The framebuffer example writes the final headless frame to `build/frame.ppm`.
 The original moving-rectangle example verifies browser and native presentation.
 `delta_rectangle.spk` expresses the same kind of sketch with named constants,
 `f32` simulation state, explicit pixel conversion, effect-only helper
-functions, short-circuit conditions, and compound assignment. These remain
-verification sketches, not the contest game.
+functions, short-circuit conditions, and compound assignment. These are
+small verification sketches.
 
 `keyboard_rectangle.spk` is an infrastructure-only input smoke test. A/D or
 the arrow keys move its rectangle, Space toggles its color once per physical
@@ -126,8 +155,8 @@ import edits while keeping the same browser URL. `--frames N` keeps automation b
 an SSH tunnel, frame limits, and the transport protocol.
 
 `speck run` is currently available only on macOS ARM64. It builds a separately
-named `_native` executable and launches a normal AppKit window over CRuMB's
-game’s RGB framebuffer. The window uses nearest-neighbor drawing, prefers
+named `_native` executable and launches a normal AppKit window over the game’s
+RGB framebuffer. The window uses nearest-neighbor drawing, prefers
 integer backing-pixel scale factors, and centers or letterboxes the image while
 resizing. Interactive runs are unbounded; closing the window or pressing Ctrl-C
 requests an orderly shutdown. `--frames N` supplies the finite private runtime
@@ -166,8 +195,9 @@ recursively for allocation-free level data. A narrow `for i in lower..upper`
 statement provides exclusive, unit-step `i32` iteration without range objects
 or iterator protocols. Physical keyboard input covers letters, digits, punctuation, navigation,
 function keys, keypad keys, and sided modifiers. Games choose their bindings
-using `KEY_*` constants. There is no mouse, controller, or text-entry API. Graphics are currently limited to clearing the software
-framebuffer and drawing clipped filled rectangles. The Cocoa presenter is a
+using `KEY_*` constants. There is no mouse, controller, or text-entry API. The software
+framebuffer supports clearing, opaque rectangles and alpha-blended rectangles.
+Quoted character data and zero-filled buffers use [fixed arrays](docs/language.md#compact-array-literals). The Cocoa presenter is a
 minimal macOS display/input path, and the browser viewer remains remote
 development tooling rather than game semantics. Numeric types do not convert implicitly;
 `i32(...)` and `f32(...)` make conversions explicit. Top-level immutable
@@ -189,7 +219,7 @@ development checks and project guidelines.
 
 Speck is available under the [MIT License](LICENSE).
 
-Development `dev` and native `run` builds identify bounds, integer division,
+Development `dev`, `replay` and native `run` builds identify bounds, integer division,
 and remainder failures with the original Speck file, line, and column, including
 imported modules. Locations name the failing indexed or arithmetic expression
 (or assignment target for compound arithmetic). Ordinary `build` output omits

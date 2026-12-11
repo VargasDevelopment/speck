@@ -92,13 +92,13 @@ test('titles use the lexer’s raw backslashes, with no escape or multiline stri
     assert.ok(unfinished[1].every(token => !token.scopes.includes('string.quoted.double.speck')));
 });
 
-test('decimal numbers stop at ranges and unsupported exponent syntax', () => {
+test('numbers stop at ranges and unsupported exponent syntax', () => {
     const tokens = line('0..8 -450.0 1.25 1e3 2.5E-2 0xFF .5 12.');
-    for (const number of ['0', '8', '450.0', '1.25', '1', '2.5', '2', '5', '12']) {
+    for (const number of ['0', '8', '0xFF', '450.0', '1.25', '1', '2.5', '2', '5', '12']) {
         has(tokens, number, 'constant.numeric.speck');
     }
     has(tokens, '..', 'keyword.operator.speck');
-    assert.ok(tokens.every(token => !['1e3', '2.5E-2', '0xFF', '.5', '12.'].includes(token.text)));
+    assert.ok(tokens.every(token => !['1e3', '2.5E-2', '.5', '12.'].includes(token.text)));
     has(line('value12'), 'value12', 'variable.other.speck');
 });
 

@@ -17,7 +17,7 @@ pub(super) struct ConstantDefinition {
 mod dependencies;
 mod evaluation;
 pub(super) use dependencies::{ConstantValues, EvaluationError, Phase};
-pub(super) use evaluation::Evaluation;
+pub(super) use evaluation::{Evaluation, MAX_CONSTANT_AGGREGATE_DEPTH};
 
 pub(super) struct ConstantEvaluator<'a> {
     definitions: HashMap<String, ConstantDefinition>,

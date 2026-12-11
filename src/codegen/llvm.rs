@@ -338,7 +338,7 @@ impl<'a> FunctionEmitter<'a> {
 
         if self.function.kind == FunctionKind::Start {
             self.instruction(format!(
-                "call void @crumb_storage_init(ptr @spk_storage_identity_data, i64 {title_length})"
+                "call void @crumb_storage_init(ptr @spk_game_title, i64 {title_length})"
             ));
         }
 
@@ -590,6 +590,20 @@ impl<'a> FunctionEmitter<'a> {
     }
 
     fn expression_as(&mut self, expression: &Expr, expected: &ValueType) -> Value {
+        if let ExprKind::ArraySeed(seed) = &expression.kind {
+            let repr = match seed {
+                crate::ast::ArraySeed::Zero => "zeroinitializer".to_owned(),
+                crate::ast::ArraySeed::Text(_) => llvm_constant(
+                    &seed
+                        .value(expected, self.structs)
+                        .expect("validated text literal"),
+                ),
+            };
+            return Value {
+                ty: expected.clone().into(),
+                repr,
+            };
+        }
         let ExprKind::ArrayLiteral(elements) = &expression.kind else {
             return self.expression(expression);
         };
@@ -735,7 +749,7 @@ impl<'a> FunctionEmitter<'a> {
                 ty: ValueType::Bool.into(),
                 repr: value.to_string(),
             },
-            ExprKind::ArrayLiteral(_) => {
+            ExprKind::ArraySeed(_) | ExprKind::ArrayLiteral(_) => {
                 unreachable!("array literals are emitted with their declared type")
             }
             ExprKind::StructLiteral { name, fields } => self.struct_literal(name, fields),
@@ -1213,11 +1227,22 @@ fn llvm_return_type(ty: &ReturnType) -> String {
     }
 }
 
+fn all_zero(value: &ConstantValue) -> bool {
+    match value {
+        ConstantValue::I32(n) => *n == 0,
+        ConstantValue::F32(n) => n.to_bits() == 0,
+        ConstantValue::Bool(b) => !b,
+        ConstantValue::Array { elements, .. } => elements.iter().all(all_zero),
+        ConstantValue::Struct { fields, .. } => fields.iter().all(|(_, v)| all_zero(v)),
+    }
+}
+
 fn llvm_constant(value: &ConstantValue) -> String {
     match value {
         ConstantValue::I32(value) => value.to_string(),
         ConstantValue::F32(value) => llvm_float(*value),
         ConstantValue::Bool(value) => value.to_string(),
+        ConstantValue::Array { .. } if all_zero(value) => "zeroinitializer".into(),
         ConstantValue::Struct { fields, .. } => {
             let fields = fields
                 .iter()

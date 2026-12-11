@@ -204,6 +204,15 @@ impl<'a> Evaluation<'a> {
             }
             ExprKind::F32(_) => return Err(invalid("floating-point constant must be finite")),
             ExprKind::Bool(value) => self.values.push(ConstantValue::Bool(*value)),
+            ExprKind::ArraySeed(seed) => {
+                let ty = expected.ok_or_else(|| {
+                    invalid("array literal requires an explicit array type annotation")
+                })?;
+                self.values.push(
+                    seed.value(&ty, structs)
+                        .map_err(|message| invalid(&message))?,
+                );
+            }
             ExprKind::ArrayLiteral(elements) => {
                 let Some((element, length)) = expected.as_ref().and_then(ValueType::resolved_array)
                 else {
@@ -323,7 +332,7 @@ impl<'a> Evaluation<'a> {
 // Enforce this independent budget before constructing an aggregate parent:
 // every value admitted to evaluation storage/cache is safe for recursive clone,
 // destruction, and LLVM formatting. Invalid parents are never constructed.
-const MAX_CONSTANT_AGGREGATE_DEPTH: usize = 128;
+pub(in crate::sema) const MAX_CONSTANT_AGGREGATE_DEPTH: usize = 128;
 
 fn check_aggregate_depth(children: &[ConstantValue], span: Span) -> Result<(), Diagnostic> {
     let mut pending = children.iter().map(|value| (value, 1)).collect::<Vec<_>>();

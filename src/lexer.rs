@@ -238,6 +238,24 @@ impl<'a> Lexer<'a> {
     }
 
     fn number(&mut self, start: usize) {
+        if self.bytes[start] == b'0' && self.take(b'x') {
+            let digits = self.cursor;
+            while self
+                .bytes
+                .get(self.cursor)
+                .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+            {
+                self.cursor += 1;
+            }
+            match i64::from_str_radix(&self.source[digits..self.cursor], 16) {
+                Ok(value) => self.push(TokenKind::Integer(value), start),
+                Err(_) => self.diagnostics.push(Diagnostic::new(
+                    "invalid or out-of-range hexadecimal integer",
+                    Span::new(start, self.cursor),
+                )),
+            }
+            return;
+        }
         while self.bytes.get(self.cursor).is_some_and(u8::is_ascii_digit) {
             self.cursor += 1;
         }

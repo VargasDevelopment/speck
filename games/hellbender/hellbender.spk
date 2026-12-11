@@ -1,0 +1,35 @@
+game "Hellbender" resolution(480, 270)
+
+import "src/pool.spk" as pool
+import "src/song.spk" as song
+import "src/scene.spk" as scene
+
+fn axis(neg: i32, alt_neg: i32, pos: i32, alt_pos: i32, held: bool) -> i32 {
+    let n: i32 = 0
+    if key_pressed(neg) || key_pressed(alt_neg) || (held && (key_down(neg) || key_down(alt_neg))) { n -= 1 }
+    if key_pressed(pos) || key_pressed(alt_pos) || (held && (key_down(pos) || key_down(alt_pos))) { n += 1 }
+    return n
+}
+
+start { pool::restore() }
+update(dt: f32) {
+    let held: bool = pool::mode == pool::SWIM
+    let x: i32 = axis(KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT, held)
+    let y: i32 = axis(KEY_W, KEY_UP, KEY_S, KEY_DOWN, held)
+    if key_pressed(KEY_M) {
+        song::muted = !song::muted
+        let setting: i32 = 0
+        if song::muted { setting = 1 }
+        save_i32(3, setting)
+    }
+    if pool::mode == pool::PAUSE && key_pressed(KEY_Q) {
+        pool::change(pool::TITLE)
+        return
+    }
+    pool::step(x, y, key_pressed(KEY_ENTER) || key_pressed(KEY_NUMPAD_ENTER), key_pressed(KEY_SPACE),
+        key_pressed(KEY_ESCAPE) || (pool::mode != pool::TITLE && key_pressed(KEY_P)), key_pressed(KEY_H))
+    if pool::mode != pool::PAUSE {
+        song::music(pool::room / 4, pool::mode == pool::SWIM && pool::room % 4 == 3)
+    }
+}
+draw { scene::paint() }

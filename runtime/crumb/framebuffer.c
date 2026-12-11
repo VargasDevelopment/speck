@@ -35,48 +35,52 @@ void crumb_clear_rgb(int red, int green, int blue) {
     }
 }
 
+typedef struct {
+    int left, top, right, bottom;
+} Bounds;
+
+static Bounds clip(int x, int y, int width, int height) {
+    const int64_t right = (int64_t)x + width;
+    const int64_t bottom = (int64_t)y + height;
+    if (width <= 0 || height <= 0 || right <= 0 || bottom <= 0 || x >= CRUMB_FRAMEBUFFER_WIDTH ||
+        y >= CRUMB_FRAMEBUFFER_HEIGHT) {
+        return (Bounds){0};
+    }
+    return (Bounds){x < 0 ? 0 : x, y < 0 ? 0 : y,
+                    right > CRUMB_FRAMEBUFFER_WIDTH ? CRUMB_FRAMEBUFFER_WIDTH : (int)right,
+                    bottom > CRUMB_FRAMEBUFFER_HEIGHT ? CRUMB_FRAMEBUFFER_HEIGHT : (int)bottom};
+}
+
 void crumb_fill_rect(int x, int y, int width, int height, int red, int green, int blue) {
-    int draw_x;
-    int draw_y;
-    int64_t left;
-    int64_t top;
-    int64_t right;
-    int64_t bottom;
-    unsigned char clamped_red;
-    unsigned char clamped_green;
-    unsigned char clamped_blue;
+    const Bounds bounds = clip(x, y, width, height);
+    const unsigned char r = clamp_color(red), g = clamp_color(green), b = clamp_color(blue);
+    for (int row = bounds.top; row < bounds.bottom; ++row) {
+        for (int col = bounds.left; col < bounds.right; ++col) {
+            write_pixel(col, row, r, g, b);
+        }
+    }
+}
 
-    if (width <= 0 || height <= 0) {
+void crumb_blend_rect(int x, int y, int width, int height, int red, int green, int blue,
+                      int alpha) {
+    if (alpha <= 0) {
         return;
     }
-
-    left = x;
-    top = y;
-    right = (int64_t)x + width;
-    bottom = (int64_t)y + height;
-    if (right <= 0 || bottom <= 0 || left >= CRUMB_FRAMEBUFFER_WIDTH ||
-        top >= CRUMB_FRAMEBUFFER_HEIGHT) {
+    if (alpha >= 255) {
+        crumb_fill_rect(x, y, width, height, red, green, blue);
         return;
     }
-    if (left < 0) {
-        left = 0;
-    }
-    if (top < 0) {
-        top = 0;
-    }
-    if (right > CRUMB_FRAMEBUFFER_WIDTH) {
-        right = CRUMB_FRAMEBUFFER_WIDTH;
-    }
-    if (bottom > CRUMB_FRAMEBUFFER_HEIGHT) {
-        bottom = CRUMB_FRAMEBUFFER_HEIGHT;
-    }
-
-    clamped_red = clamp_color(red);
-    clamped_green = clamp_color(green);
-    clamped_blue = clamp_color(blue);
-    for (draw_y = (int)top; draw_y < (int)bottom; ++draw_y) {
-        for (draw_x = (int)left; draw_x < (int)right; ++draw_x) {
-            write_pixel(draw_x, draw_y, clamped_red, clamped_green, clamped_blue);
+    const Bounds bounds = clip(x, y, width, height);
+    const int channels[] = {clamp_color(red), clamp_color(green), clamp_color(blue)};
+    for (int row = bounds.top; row < bounds.bottom; ++row) {
+        unsigned char *pixel =
+            pixels + row * CRUMB_FRAMEBUFFER_STRIDE + bounds.left * CRUMB_FRAMEBUFFER_CHANNELS;
+        for (int col = bounds.left; col < bounds.right; ++col) {
+            for (int c = 0; c < CRUMB_FRAMEBUFFER_CHANNELS; ++c) {
+                pixel[c] =
+                    (unsigned char)((channels[c] * alpha + pixel[c] * (255 - alpha) + 127) / 255);
+            }
+            pixel += CRUMB_FRAMEBUFFER_CHANNELS;
         }
     }
 }

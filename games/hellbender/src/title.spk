@@ -1,0 +1,43 @@
+import "portrait.spk" as hero
+import "ink.spk" as p
+import "type.spk" as f
+import "pool.spk" as g
+import "song.spk" as song
+import "lake.spk" as lake
+import "logo.spk" as logo
+
+fn scene(t: i32) -> void {
+    lake::sky(t)
+    lake::water(t)
+    lake::banks(t)
+    lake::lights(t)
+    logo::title(46,t)
+    hero::show(t)
+    p::veil(148,205,184,23,p::NIGHT,213)
+    p::box(153,205,174,1,0xd88946)
+    p::box(153,227,174,1,0xba6746)
+    for i in 0..2 {
+        let x: i32 = 148+i*183
+        p::diamond(x,216,7,p::INK)
+        p::diamond(x,216,5,p::GOLD)
+        p::diamond(x,216,3,p::INK)
+        if t%82 < 60 { p::diamond(x,216,1,p::MILK) }
+    }
+    f::heading("ENTER TO DIVE",210,p::MILK)
+    let c: i32 = p::MINT
+    if g::crowns[g::difficulty] {
+        c = p::GOLD
+        p::star(203,238,2,p::GOLD)
+        p::star(277,238,2,p::GOLD)
+    }
+    f::center(g::MODES[g::difficulty],235,c)
+    f::at("<",194,235,p::TEAL)
+    f::at(">",286,235,p::TEAL)
+    if g::records[g::difficulty] > 0 && t%420 >= 257 {
+        f::label("BEST DIVE",184,254,0xa5c6be)
+        f::number(g::records[g::difficulty],296,254,7,p::GOLD)
+    } else {
+        if song::muted { f::center("H  FIELD GUIDE    M  UNMUTE",254,0xa5c6be) }
+        else { f::center("H  FIELD GUIDE    M  SOUND",254,0xa5c6be) }
+    }
+}

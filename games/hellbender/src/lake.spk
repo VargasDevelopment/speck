@@ -1,0 +1,124 @@
+import "ink.spk" as p
+import "flora.spk" as f
+
+fn pine(x: i32, y: i32, h: i32, c: i32) -> void {
+    p::box(x,y-h,1+h/44,h,c)
+    for i in 2..h {
+        let w: i32 = (i*(4+i%7))/37
+        for j in 0..2 {
+            let dir: i32 = 2*j-1
+            let d: i32 = p::seed(i+x+j,4)
+            p::line(x,y-h+i,x+dir*(w+d),y-h+i+w/2+d,c)
+        }
+    }
+}
+fn ridge(level: i32, height: i32, offset: i32, sky: i32, fog: i32) -> void {
+    for x in 0..480 {
+        let u: f32 = f32(x+offset)
+        let h: i32 = i32(f32(height)*(0.51+0.29*sin(u*0.044)+0.14*sin(u*0.119)+0.05*sin(u*0.321)))
+        let top: i32 = level-h+p::seed(x,3)
+        p::box(x,top,1,124-top,sky)
+        if x % 4 == 0 { pine(x,top+4,5+p::seed(x+offset,10),sky) }
+    }
+    for y in level-4..124 { p::veil(0,y,480,1,fog, (y-level+4)*200/(128-level)) }
+}
+fn sky(t: i32) -> void {
+    p::fade(0,66,0x08142e,0x184367)
+    p::fade(66,125,0x184367,0xfaac74)
+    let phase: f32 = f32(t)*0.014
+    p::glow(240,40,126,103,0x55ffea,85)
+    p::glow(240,40,58,58,0xbffde1,130)
+    for i in 0..136 {
+        let x: i32 = p::seed(i+424,480)
+        let y: i32 = p::seed(i+29,87)
+        let a: i32 = i32(132.0+116.0*sin(f32(i)*3.212+phase*3.0))
+        p::veil(x,y,1,1,0xffffde,a)
+        if i%14 == 0 && a > 180 { p::star(x,y,2,p::MILK) }
+    }
+    p::disc(240,43,31,0xfff6cb)
+    for i in 0..24 {
+        let x: i32 = 225 + p::seed(i,30)
+        let y: i32 = 23 + p::seed(i+8,35)
+        p::oval(x,y,1+p::seed(i+4,4),1+p::seed(i+8,2),0xf7c478,75)
+    }
+    for i in 0..54 {
+        let x: i32 = (p::seed(i*17,590)+t/(8+i%7))%590-96
+        let y: i32 = 30+p::seed(i*3,79)
+        p::veil(x,y,15+p::seed(i,100),1+i%3,0x8fcdce,48)
+    }
+    ridge(111,42,41,0x2a5570,0xe99476)
+    ridge(121,23,189,0x133552,0xc57263)
+    for i in 0..2 {
+        for j in 0..49 {
+            let x: i32 = i*480+(1-2*i)*j*4
+            let h: i32 = (54-j)*(4+p::seed(j+i,9))/9
+            pine(x,126,h,0x0b243b)
+        }
+    }
+    p::box(0,123,480,3,0x12263d)
+}
+
+fn water(t: i32) -> void {
+    p::fade(126,172,0x266682,0x0c364a)
+    p::fade(172,270,0x0c364a,0x04111f)
+    for i in 0..141 {
+        let y: i32 = 126+i
+        let k: f32 = f32(t)*0.032 + f32(i)
+        let cx: i32 = 240+i32(7.0*sin(k*0.7)+9.0*sin(k*1.3))
+        let w: i32 = 14 + p::seed(i,39)
+        p::veil(cx-w-25,y,w*2+50,1,0xffb472,90-i)
+        p::veil(cx-w,y,w*2,1,0xffe9a0,174-i*2)
+        if i%3 == 0 { p::veil(cx-w/2,y,w,1,0xffffc4,215-i*2) }
+        for j in 0..4 {
+            let x: i32 = p::seed(411*i+j,500)+i32(6.0*sin(k+f32(j*8)))
+            p::veil(x-20,y,4+p::seed(i+j*234,26),1,0x64eade,72-i/2)
+        }
+    }
+    for i in 0..2 {
+        let dir: i32 = 1-2*i
+        for j in 0..33 {
+            let x: i32 = i*480+dir*j*5
+            let h: i32 = (40-j)*(5+p::seed(j+i+78,9))/7
+            p::veil(x,126,5,h,0x06233f,130)
+        }
+        for j in 0..4 { pine(i*480+dir*(3+j*10),155,169-j*17,0x061725) }
+    }
+}
+fn banks(t: i32) -> void {
+    for k in 0..2 {
+        let dir: i32 = 1-2*k
+        let x: i32 = 480*k
+        for i in 0..14 {
+            let u: i32 = x + dir*p::seed(i+k*10,99)
+            let v: i32 = 180 + p::seed(i+23,75)
+            f::pad(u,v,14+i%8,3+i%3,0x175755)
+        }
+        f::lotus(x+dir*80,207+7*k,5,t+25*k)
+        f::lotus(x+dir*45,226-25*k,4,t+21*k)
+        p::oval(x,278,176,39,0x030c19,255)
+        for j in 0..50 {
+            let u: i32 = p::seed(k*95+j,144)
+            let y: i32 = 248+u/6
+            let shade: i32 = p::mix(0x081828,0x105458,j%7,7)
+            f::reed(x+u*dir,y,dir*(j%29-10),12+p::seed(j,48)*(151-u)/114,shade)
+        }
+        for j in 0..5 {
+            f::fern(x+(j*16-9)*dir,257+j*5,dir,68-j*5,0x061426,0x188379)
+            f::fern(x+(j*22-11)*dir,282,dir,36-j*2,0x06111e,0x0a4449)
+        }
+        f::fern(x-dir*17,204,dir,65,0x05111e,0x127670)
+        for j in 0..10 {
+            f::reed(x+dir*j*3,235,dir*(j%4)*6,68+p::seed(j,58),0x06111e)
+        }
+    }
+}
+fn lights(t: i32) -> void {
+    for i in 0..34 {
+        let s: f32 = f32(t)*0.022+f32(i*7)
+        let x: i32 = p::seed(i*12+1,120) + (i%2)*360 + i32(10.0*sin(s))
+        let y: i32 = 123+p::seed(i+107,134) + i32(6.0*sin(s*0.7))
+        let a: i32 = i32(124.0+119.0*sin(s*1.6))
+        p::glow(x,y,8,8,0xffb032,a/2)
+        p::veil(x,y,2,2,0xffdf7b,a)
+    }
+}

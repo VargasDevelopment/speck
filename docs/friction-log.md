@@ -64,3 +64,25 @@ adding a general vector, animation, or graphics subsystem.
 BOOTS and PULSE also use small game-owned bitmap label tables. Those are
 concrete text-authoring friction, but they do not yet establish a runtime
 string or font API contract.
+
+## Hellbender
+
+- A variable number of live particles, shots and wake points share a fixed
+  upper bound. Repeating empty records hid the layout. `[..]` initializes
+  a checked array recursively. LLVM zero initializers avoid a large IR literal.
+- A field guide and a dozen level names made numeric label IDs difficult
+  to proofread. Quoted literals populate existing `i32` arrays with Unicode
+  scalar values. The program still owns glyphs, positioning and line breaks.
+- Packed RGB palettes became legible with `0x` integers. The one new drawing
+  operation, `blend_rect`, composes glows and water onto existing colors.
+  The game draws its own circles, plants, characters and scanline fills.
+- Steering, normalizing directions and moving a fixed distance along a wake
+  earned `sqrt(f32)`. The vector operations and capture test remain Speck.
+- Playing through the title and tutorial repeatedly required real held keys
+  and transitions. [Replay](replay.md) drives the existing lifecycle with
+  isolated records and no window. [The pilot](../games/hellbender/tests/route.spk)
+  tests complete routes through the game rules separately.
+- Launching an app from its bundle exposed a presenter assumption. Cocoa
+  may have selected regular activation already. The presenter now checks
+  before requesting a change. A plain native build avoids embedding source
+  locations in the copy that goes to players.
