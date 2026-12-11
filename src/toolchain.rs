@@ -254,7 +254,9 @@ impl Presenter {
     const fn audio_sources(self) -> &'static [&'static str] {
         match self {
             Self::Cocoa => &["audio.c", "audio_macos.c"],
-            Self::Ppm | Self::Replay | Self::DevelopmentStream => &["audio_null.c"],
+            // Replay renders the mixer itself, and only while capturing audio.
+            Self::Replay => &["audio.c"],
+            Self::Ppm | Self::DevelopmentStream => &["audio_null.c"],
         }
     }
 
@@ -930,6 +932,7 @@ mod tests {
             Presenter::Cocoa.audio_sources(),
             ["audio.c", "audio_macos.c"]
         );
+        assert_eq!(Presenter::Replay.audio_sources(), ["audio.c"]);
         for presenter in [Presenter::Ppm, Presenter::DevelopmentStream] {
             assert_eq!(presenter.audio_sources(), ["audio_null.c"]);
             assert!(!presenter.link_args().contains(&"AudioToolbox"));

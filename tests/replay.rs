@@ -33,9 +33,11 @@ draw { clear_rgb(frame, held, 255) }
         Command::new(env!("CARGO_BIN_EXE_speck"))
             .current_dir(work.path())
             .env("SPECK_SAVE_DIR", &player_saves)
+            .env("SPECK_CAPTURE_VIDEO", work.path().join("stray.rgb"))
             .args(["replay", "test.spk", "keys"]),
     );
     support::assert_success("replay", &output);
+    assert!(!work.path().join("stray.rgb").exists());
     assert!(output.stdout.starts_with(b"7\n1\n5\n"));
     assert_eq!(
         fs::read(work.path().join("build/frame.ppm")).unwrap(),
@@ -70,7 +72,65 @@ fn replay_rejects_invalid_scripts_before_building() {
         let error = String::from_utf8(output.stderr).unwrap();
         assert!(error.contains(reason), "{error}");
     }
+    fs::write(work.path().join("keys"), "1").unwrap();
+    for (options, reason) in [
+        (&["--video"][..], "expects an output path"),
+        (&["--video", "a", "--video", "b"], "more than once"),
+        (&["--video", "--audio"], "expects an output path"),
+        (&["--video", "a", "--audio", "a"], "different output paths"),
+        (&["--frames", "1"], "unknown replay option"),
+    ] {
+        let output = support::run(
+            Command::new(env!("CARGO_BIN_EXE_speck"))
+                .current_dir(work.path())
+                .args(["replay", "missing.spk", "keys"])
+                .args(options),
+        );
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
     assert!(!work.path().join("build").exists());
+}
+
+#[test]
+fn capture_streams_every_frame_with_the_mixer_in_step() {
+    let work = support::workspace();
+    fs::write(work.path().join("keys"), "3\n").unwrap();
+    fs::write(
+        work.path().join("test.spk"),
+        r#"game "Capture" resolution(2, 1)
+let frame: i32 = 0
+start {}
+update(dt: f32) {
+    frame += 1
+    if frame == 2 { noise(0.5, 1.0) }
+}
+draw { clear_rgb(frame, 0, 9) }
+"#,
+    )
+    .unwrap();
+    let output = support::run(
+        Command::new(env!("CARGO_BIN_EXE_speck"))
+            .current_dir(work.path())
+            .args(["replay", "test.spk", "keys"])
+            .args(["--video", "video.rgb", "--audio", "audio.pcm"]),
+    );
+    support::assert_success("capture", &output);
+
+    let video = fs::read(work.path().join("video.rgb")).unwrap();
+    let frames: Vec<u8> = (1..=3).flat_map(|n| [n, 0, 9, n, 0, 9]).collect();
+    assert_eq!(video, frames);
+    assert_eq!(
+        fs::read(work.path().join("build/frame.ppm")).unwrap(),
+        b"P6\n2 1\n255\n\x03\x00\x09\x03\x00\x09"
+    );
+    // One 1/60 s chunk of 48 kHz s16le PCM per frame; noise starts on frame two.
+    let audio = fs::read(work.path().join("audio.pcm")).unwrap();
+    let chunks: Vec<_> = audio.chunks(1600).collect();
+    assert_eq!((audio.len(), chunks.len()), (4800, 3));
+    assert!(chunks[0].iter().all(|&byte| byte == 0));
+    assert!(chunks[1].iter().any(|&byte| byte != 0));
 }
 
 #[test]

@@ -22,9 +22,13 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         [_program, command, flag, source] if command == "build" && flag == "--native" => {
             build(Path::new(source), Build::Native)
         }
-        [_program, command, source, keys] if command == "replay" => {
-            match replay::Tape::read(Path::new(keys)) {
-                Ok(tape) => build(Path::new(source), Build::Replay(tape)),
+        [_program, command, source, keys, options @ ..] if command == "replay" => {
+            let replay = replay::Capture::parse(options).and_then(|capture| {
+                let tape = replay::Tape::read(Path::new(keys))?;
+                Ok(Build::Replay(tape, capture))
+            });
+            match replay {
+                Ok(replay) => build(Path::new(source), replay),
                 Err(message) => {
                     eprintln!("error: {message}");
                     ExitCode::from(2)
@@ -44,7 +48,8 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         _ => {
             eprintln!(
                 "error: expected `speck check <game.spk>`, `speck build <game.spk>`, \
-                 `speck replay <game.spk> <keys>`, `speck dev <game.spk>`, or `speck run <game.spk>`\n"
+                 `speck replay <game.spk> <keys> [--video PATH] [--audio PATH]`, \
+                 `speck dev <game.spk>`, or `speck run <game.spk>`\n"
             );
             print_help();
             ExitCode::from(2)
@@ -376,7 +381,7 @@ fn parse_dev_args(args: &[OsString]) -> Result<(PathBuf, dev::Options), String> 
 enum Build {
     Ppm,
     Native,
-    Replay(replay::Tape),
+    Replay(replay::Tape, replay::Capture),
 }
 
 fn build(path: &Path, output: Build) -> ExitCode {
@@ -399,14 +404,28 @@ fn build(path: &Path, output: Build) -> ExitCode {
         }
     };
     let target = Some(environment.llvm_target_triple());
-    if let Build::Replay(tape) = output {
+    if let Build::Replay(tape, capture) = output {
         let llvm_ir = codegen::llvm::emit_for_development(&program, target);
-        let result =
-            toolchain::build_for_replay(path, &llvm_ir, &environment, program.ast().resolution)
-                .and_then(|artifacts| tape.run(&artifacts.executable));
+        let resolution = program.ast().resolution;
+        let result = toolchain::build_for_replay(path, &llvm_ir, &environment, resolution)
+            .and_then(|artifacts| tape.run(&artifacts.executable, &capture));
         return match result {
             Ok(()) => {
                 println!("Replay frame: build/frame.ppm");
+                if let Some(video) = &capture.video {
+                    println!(
+                        "Replay video: {} (rawvideo rgb24 {}x{} at 60 fps)",
+                        display_path(video).display(),
+                        resolution.width(),
+                        resolution.height()
+                    );
+                }
+                if let Some(audio) = &capture.audio {
+                    println!(
+                        "Replay audio: {} (s16le mono 48000 Hz)",
+                        display_path(audio).display()
+                    );
+                }
                 ExitCode::SUCCESS
             }
             Err(message) => {
@@ -463,7 +482,7 @@ fn display_path(path: &Path) -> PathBuf {
 
 fn print_help() {
     println!(
-        "Speck — a tiny language for tiny games.\n\nUsage:\n  speck check <game.spk>\n  speck build <game.spk> [--native]\n  speck replay <game.spk> <keys>\n  speck dev <game.spk> [--watch] [--bind IP] [--port PORT] [--frames COUNT]\n  speck run <game.spk> [--frames COUNT]\n\nCommands:\n  check    Check source without native tools or build artifacts\n  build    Build a headless game or a standalone macOS window with --native\n  replay   Play a keyboard script and capture the final frame\n  dev      Run a native game with the development browser presenter\n  run      Build and run a game with the native macOS Cocoa presenter"
+        "Speck — a tiny language for tiny games.\n\nUsage:\n  speck check <game.spk>\n  speck build <game.spk> [--native]\n  speck replay <game.spk> <keys> [--video PATH] [--audio PATH]\n  speck dev <game.spk> [--watch] [--bind IP] [--port PORT] [--frames COUNT]\n  speck run <game.spk> [--frames COUNT]\n\nCommands:\n  check    Check source without native tools or build artifacts\n  build    Build a headless game or a standalone macOS window with --native\n  replay   Play a keyboard script, capture the final frame and optionally stream raw A/V\n  dev      Run a native game with the development browser presenter\n  run      Build and run a game with the native macOS Cocoa presenter"
     );
 }
 

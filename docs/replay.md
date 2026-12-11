@@ -48,3 +48,54 @@ The executable consumes a private host-format stream prepared by the driver.
 Use the text file for sharing. The ordinary five-frame `speck build` path
 stays input-free. Fixed stepping and input make local runs repeatable, though
 host math functions can round differently across platforms.
+
+## Capturing footage with sound
+
+Add `--video PATH` or `--audio PATH`, or both, to stream every replayed
+frame to raw files that ffmpeg can read. The game writes each frame as it
+runs. A FIFO works as well as a regular file. Relative paths resolve
+from the directory where you run `speck`. Choose separate output paths.
+Existing files at those paths will be overwritten. Without either option, replay
+behaves as described above.
+
+| Stream  | Format per frame                                                    | ffmpeg input options                                 |
+| ------- | ------------------------------------------------------------------- | ---------------------------------------------------- |
+| `video` | Packed top-down RGB8, `width × height × 3` bytes                    | `-f rawvideo -pix_fmt rgb24 -s WxH -r 60`            |
+| `audio` | 800 little-endian signed 16-bit mono samples at 48 kHz (1600 bytes) | `-f s16le -ar 48000 -ac 1`                           |
+
+Frame _n_ of the video matches frame _n_ of the audio. The final video
+frame is also the one saved to `build/frame.ppm`. On success the command
+prints each path and the game's resolution. The audio comes from the CRuMB
+mixer that `speck run` uses for tones, noise and embedded sounds. With
+`--audio`, `sound_position()` advances as it does in a native run. Without
+it, the mixer stays off and audio calls are silent, as in `speck build`.
+
+For a short clip, capture to files and encode them together.
+
+```sh
+speck replay games/hellbender/hellbender.spk games/hellbender/tests/first-light.keys \
+  --video clip.rgb --audio clip.pcm
+ffmpeg -f rawvideo -pix_fmt rgb24 -s 480x270 -r 60 -i clip.rgb \
+  -f s16le -ar 48000 -ac 1 -i clip.pcm \
+  -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest clip.mp4
+```
+
+Raw video uses about 23 MB per second at 480×270. Audio uses about 5.8 MB per
+minute. For a long capture, stream the video through a FIFO into ffmpeg. Write
+the audio to a regular file, then add it in a quick remux.
+
+```sh
+mkfifo video.fifo
+ffmpeg -f rawvideo -pix_fmt rgb24 -s 480x270 -r 60 -i video.fifo \
+  -c:v libx264 -pix_fmt yuv420p video.mp4 &
+speck replay game.spk run.keys --video video.fifo --audio run.pcm
+wait
+ffmpeg -i video.mp4 -f s16le -ar 48000 -ac 1 -i run.pcm \
+  -c:v copy -c:a aac -shortest run.mp4
+```
+
+Do not give one ffmpeg process two FIFOs. ffmpeg reads from its first input
+before it opens the second, while the game opens both outputs before its
+first frame, so neither side can continue. Opening a FIFO waits for its
+reader. If the reader exits early, the replay fails. A failed replay leaves
+its captures incomplete.

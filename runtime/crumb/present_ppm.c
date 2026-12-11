@@ -7,20 +7,91 @@
 #define CRUMB_STRINGIFY(value) CRUMB_STRINGIFY_INNER(value)
 
 #ifdef CRUMB_REPLAY
+#include "audio_internal.h"
+
+#include <errno.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { CRUMB_CAPTURE_SAMPLES = CRUMB_AUDIO_SAMPLE_RATE / 60 };
 
 /* The host compiler writes a native u32 frame total followed by runs of
    (u32 duration, one byte per catalog key). No pacing or input parser here. */
 static uint32_t frames_left;
 static uint32_t held;
+/* Opt-in streams of every frame: packed RGB8 and one frame of s16le mono PCM. */
+static FILE *video_capture;
+static FILE *audio_capture;
+
+static int close_captures(void) {
+    int failed = 0;
+    if (video_capture != NULL) {
+        failed |= fclose(video_capture) != 0;
+        video_capture = NULL;
+    }
+    if (audio_capture != NULL) {
+        failed |= fclose(audio_capture) != 0;
+        audio_capture = NULL;
+    }
+    return failed;
+}
+
+/* Paths may be FIFOs, so opening blocks until a reader such as ffmpeg opens them. */
+static int open_capture(const char *variable, FILE **capture) {
+    const char *path = getenv(variable);
+    if (path == NULL) {
+        return 0;
+    }
+    *capture = fopen(path, "wb");
+    if (*capture == NULL) {
+        fprintf(stderr, "CRuMB could not open capture %s: %s\n", path, strerror(errno));
+        return 1;
+    }
+    return 0;
+}
+
+static int capture_frame(void) {
+    if (video_capture != NULL &&
+        fwrite(crumb_framebuffer_pixels(), 1, CRUMB_FRAMEBUFFER_BYTES, video_capture) !=
+            CRUMB_FRAMEBUFFER_BYTES) {
+        return 1;
+    }
+    if (audio_capture != NULL) {
+        int16_t samples[CRUMB_CAPTURE_SAMPLES];
+        unsigned char bytes[sizeof samples];
+        crumb_audio_render(samples, CRUMB_CAPTURE_SAMPLES);
+        for (int i = 0; i < CRUMB_CAPTURE_SAMPLES; ++i) {
+            const uint16_t sample = (uint16_t)samples[i];
+            bytes[2 * i] = (unsigned char)sample;
+            bytes[2 * i + 1] = (unsigned char)(sample >> 8);
+        }
+        if (fwrite(bytes, 1, sizeof bytes, audio_capture) != sizeof bytes) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 int crumb_present_init(void) {
     held = 0;
-    if (fread(&frames_left, sizeof(frames_left), 1, stdin) != 1 || frames_left == 0) {
+    if (fread(&frames_left, sizeof(frames_left), 1, stdin) != 1 || frames_left == 0 ||
+        open_capture("SPECK_CAPTURE_VIDEO", &video_capture) != 0 ||
+        open_capture("SPECK_CAPTURE_AUDIO", &audio_capture) != 0) {
+        (void)close_captures();
         return CRUMB_PRESENT_ERROR;
     }
     return CRUMB_PRESENT_CONTINUE;
 }
+
+/* Replay renders the shared mixer synchronously, one video frame at a time.
+   Without audio capture it stays disabled, matching silent PPM builds. */
+void crumb_audio_init(void) {
+    crumb_audio_reset();
+    crumb_audio_enable(audio_capture != NULL);
+}
+
+void crumb_audio_shutdown(void) { crumb_audio_reset(); }
 
 int crumb_present_poll(void) {
     if (!held) {
@@ -47,8 +118,16 @@ int crumb_present_poll(void) { return CRUMB_PRESENT_CONTINUE; }
 int crumb_present(void) {
     int done = CRUMB_PRESENT_CONTINUE;
 #ifdef CRUMB_REPLAY
+    if (capture_frame() != 0) {
+        fputs("CRuMB could not write replay capture\n", stderr);
+        return CRUMB_PRESENT_ERROR;
+    }
     if (frames_left && !crumb_quit_requested()) {
         return CRUMB_PRESENT_CONTINUE;
+    }
+    if (close_captures() != 0) {
+        fputs("CRuMB could not finish replay capture\n", stderr);
+        return CRUMB_PRESENT_ERROR;
     }
     done = CRUMB_PRESENT_STOP;
 #endif
@@ -73,7 +152,11 @@ int crumb_present(void) {
     return failed ? CRUMB_PRESENT_ERROR : done;
 }
 
-void crumb_present_shutdown(void) {}
+void crumb_present_shutdown(void) {
+#ifdef CRUMB_REPLAY
+    (void)close_captures();
+#endif
+}
 
 #undef CRUMB_STRINGIFY
 #undef CRUMB_STRINGIFY_INNER
