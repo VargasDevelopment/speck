@@ -549,7 +549,7 @@ Like other builtins, `sqrt` and `blend_rect` reserve their names for
 top-level declarations and import aliases. Rename any conflicting names
 when updating an older project.
 
-The quoted game title supplies storage metadata.
+A quoted game title supplies metadata for the native window and storage.
 Inside expressions, [quoted literals](#compact-array-literals) supply fixed
 array contents.
 

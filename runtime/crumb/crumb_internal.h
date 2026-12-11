@@ -1,6 +1,9 @@
 #ifndef CRUMB_INTERNAL_H
 #define CRUMB_INTERNAL_H
 
+/* UTF-8 game title emitted by the compiler for presenters. */
+extern const char spk_game_title[];
+
 enum crumb_present_result {
     CRUMB_PRESENT_ERROR = -1,
     CRUMB_PRESENT_CONTINUE = 0,

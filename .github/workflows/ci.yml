@@ -71,4 +71,7 @@ jobs:
       - name: Lint every target
         run: cargo clippy --all-targets -- -D warnings
       - name: Test every non-window target
-        run: cargo test --all-targets -- --skip native_command_builds_runs_and_stops_after_its_frame_limit
+        run: |
+          cargo test --all-targets -- \
+            --skip native_command_builds_runs_and_stops_after_its_frame_limit \
+            --skip standalone_build_runs_as_a_bundle_without_development_paths

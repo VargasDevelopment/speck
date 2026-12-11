@@ -307,7 +307,7 @@ fn every_seed_truncation_reports_safely() {
 // does not count as new executable mutation coverage).
 fn ir_fingerprint(ir: &str) -> String {
     ir.lines()
-        .filter(|line| !line.starts_with("@spk_storage_identity_data ="))
+        .filter(|line| !line.starts_with("@spk_game_title ="))
         .filter(|line| !line.contains("call void @crumb_storage_init("))
         .map(|line| {
             let mut quoted = false;

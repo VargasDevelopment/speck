@@ -1,7 +1,7 @@
 ; Speck game: Crumb Bum
 source_filename = "speck"
 
-@spk_storage_identity_data = private unnamed_addr constant [10 x i8] c"Crumb Bum\00", align 1
+@spk_game_title = unnamed_addr constant [10 x i8] c"Crumb Bum\00", align 1
 
 declare void @crumb_storage_init(ptr, i64)
 
@@ -61,7 +61,7 @@ entry:
 define void @spk_start() {
 entry:
   %t0 = alloca i32
-  call void @crumb_storage_init(ptr @spk_storage_identity_data, i64 9)
+  call void @crumb_storage_init(ptr @spk_game_title, i64 9)
   call void @crumb_print_i32(i32 1440)
   store i32 2, ptr %t0
   br label %while_condition_0

@@ -8,7 +8,7 @@ pub(super) fn emit(output: &mut String, program: &Program) {
     identity.push(0);
     writeln!(
         output,
-        "@spk_storage_identity_data = private unnamed_addr constant [{} x i8] {}, align 1",
+        "@spk_game_title = unnamed_addr constant [{} x i8] {}, align 1",
         identity.len(),
         llvm_byte_string(&identity)
     )

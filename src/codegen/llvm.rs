@@ -338,7 +338,7 @@ impl<'a> FunctionEmitter<'a> {
 
         if self.function.kind == FunctionKind::Start {
             self.instruction(format!(
-                "call void @crumb_storage_init(ptr @spk_storage_identity_data, i64 {title_length})"
+                "call void @crumb_storage_init(ptr @spk_game_title, i64 {title_length})"
             ));
         }
 

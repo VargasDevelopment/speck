@@ -13,7 +13,13 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = args.into_iter().collect();
     match args.as_slice() {
         [_program, command, source] if command == "check" => check(Path::new(source)),
-        [_program, command, source] if command == "build" => build(Path::new(source)),
+        [_program, command, source] if command == "build" => build(Path::new(source), Build::Ppm),
+        [_program, command, source, flag] if command == "build" && flag == "--native" => {
+            build(Path::new(source), Build::Native)
+        }
+        [_program, command, flag, source] if command == "build" && flag == "--native" => {
+            build(Path::new(source), Build::Native)
+        }
         [_program, command, rest @ ..] if command == "dev" => development(rest),
         [_program, command, rest @ ..] if command == "run" => native(rest),
         [_program, flag] if flag == "--help" || flag == "-h" => {
@@ -356,7 +362,12 @@ fn parse_dev_args(args: &[OsString]) -> Result<(PathBuf, dev::Options), String> 
         .ok_or_else(|| "expected `speck dev <game.spk>`".into())
 }
 
-fn build(path: &Path) -> ExitCode {
+enum Build {
+    Ppm,
+    Native,
+}
+
+fn build(path: &Path, output: Build) -> ExitCode {
     let program = match read_program(path) {
         Ok(program) => program,
         Err(status) => return status,
@@ -375,8 +386,14 @@ fn build(path: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let llvm_ir = codegen::llvm::emit_for_target(&program, Some(environment.llvm_target_triple()));
-    match toolchain::build(path, &llvm_ir, &environment, program.ast().resolution) {
+    let target = Some(environment.llvm_target_triple());
+    let llvm_ir = codegen::llvm::emit_for_target(&program, target);
+    let compile = if matches!(output, Build::Native) {
+        toolchain::build_for_native
+    } else {
+        toolchain::build
+    };
+    match compile(path, &llvm_ir, &environment, program.ast().resolution) {
         Ok(artifacts) => {
             println!("Built: {}", display_path(&artifacts.executable).display());
             println!("LLVM IR: {}", display_path(&artifacts.llvm_ir).display());
@@ -418,7 +435,7 @@ fn display_path(path: &Path) -> PathBuf {
 
 fn print_help() {
     println!(
-        "Speck — a tiny language for tiny games.\n\nUsage:\n  speck check <game.spk>\n  speck build <game.spk>\n  speck dev <game.spk> [--watch] [--bind IP] [--port PORT] [--frames COUNT]\n  speck run <game.spk> [--frames COUNT]\n\nCommands:\n  check    Check source without native tools or build artifacts\n  build    Check, compile, and link a game with headless/PPM CRuMB\n  dev      Run a native game with the development browser presenter\n  run      Build and run a game with the native macOS Cocoa presenter"
+        "Speck — a tiny language for tiny games.\n\nUsage:\n  speck check <game.spk>\n  speck build <game.spk> [--native]\n  speck dev <game.spk> [--watch] [--bind IP] [--port PORT] [--frames COUNT]\n  speck run <game.spk> [--frames COUNT]\n\nCommands:\n  check    Check source without native tools or build artifacts\n  build    Build a headless game or a standalone macOS window with --native\n  dev      Run a native game with the development browser presenter\n  run      Build and run a game with the native macOS Cocoa presenter"
     );
 }
 

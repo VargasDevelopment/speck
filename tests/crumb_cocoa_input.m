@@ -6,6 +6,7 @@
 
 #include <assert.h>
 
+const char spk_game_title[] = "Input";
 #import "../runtime/crumb/present_cocoa.m"
 
 @interface CrumbTestKeyEvent : NSEvent {
