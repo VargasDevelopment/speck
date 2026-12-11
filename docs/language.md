@@ -681,9 +681,9 @@ both one-frame queries are true in the next frame and `key_down` is false.
 Each interactive frame clears the previous one-frame flags, pumps presenter
 events, applies all pending key transitions, runs `update(dt)`, runs `draw`, and
 presents the completed framebuffer. The three input queries therefore remain
-stable throughout both lifecycle blocks. PPM presentation has no event source,
-so it reports every key up unless a test harness explicitly manipulates CRuMB's
-private input state.
+stable throughout both lifecycle blocks. The normal five-frame PPM build has
+no event source. The [replay driver](replay.md) supplies scripted held keys through
+the same frame boundary.
 
 `quit()` is effect-only and cannot be used as a value. It sets a CRuMB-owned
 request flag rather than terminating inside generated code. If called from
@@ -753,6 +753,6 @@ writers to different slots preserve one another; the last rename wins for the
 same slot. A save is not a transaction across multiple slots. Missing home
 configuration, permissions, and invalid files never terminate the game.
 
-Storage runs on the game host for every presenter, including development
-previews; it is not browser localStorage. Tests should provide an isolated
-`SPECK_SAVE_DIR`. The language exposes no arbitrary-path runtime file API.
+Storage runs on the game host, including for development previews.
+Replay uses an isolated temporary directory for each invocation. Other
+tests should provide an isolated `SPECK_SAVE_DIR`. The language exposes no arbitrary-path runtime file API.

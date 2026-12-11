@@ -89,7 +89,9 @@ static int crumb_wait_for_next_frame(struct timespec *deadline) {
 #endif
 
 static int crumb_frame_limit(void) {
-#if defined(CRUMB_DEVELOPMENT) || defined(CRUMB_COCOA)
+#if defined(CRUMB_REPLAY)
+    return 0; /* The last input record requests a stop after presentation. */
+#elif defined(CRUMB_DEVELOPMENT) || defined(CRUMB_COCOA)
     const char *text = getenv("SPECK_FRAME_LIMIT");
     char *end = NULL;
     long value;

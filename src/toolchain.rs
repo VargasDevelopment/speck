@@ -228,6 +228,7 @@ pub struct BuildArtifacts {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Presenter {
     Ppm,
+    Replay,
     DevelopmentStream,
     Cocoa,
 }
@@ -236,6 +237,7 @@ impl Presenter {
     const fn name(self) -> &'static str {
         match self {
             Self::Ppm => "ppm",
+            Self::Replay => "replay",
             Self::DevelopmentStream => "stream",
             Self::Cocoa => "cocoa",
         }
@@ -243,7 +245,7 @@ impl Presenter {
 
     const fn source(self) -> &'static str {
         match self {
-            Self::Ppm => "present_ppm.c",
+            Self::Ppm | Self::Replay => "present_ppm.c",
             Self::DevelopmentStream => "present_stream.c",
             Self::Cocoa => "present_cocoa.m",
         }
@@ -252,13 +254,14 @@ impl Presenter {
     const fn audio_sources(self) -> &'static [&'static str] {
         match self {
             Self::Cocoa => &["audio.c", "audio_macos.c"],
-            Self::Ppm | Self::DevelopmentStream => &["audio_null.c"],
+            Self::Ppm | Self::Replay | Self::DevelopmentStream => &["audio_null.c"],
         }
     }
 
     const fn output_suffix(self) -> &'static str {
         match self {
             Self::Ppm => "",
+            Self::Replay => "_replay",
             Self::DevelopmentStream => "_dev",
             Self::Cocoa => "_native",
         }
@@ -267,6 +270,7 @@ impl Presenter {
     const fn compile_definitions(self) -> &'static [&'static str] {
         match self {
             Self::Ppm => &[],
+            Self::Replay => &["-DCRUMB_REPLAY=1"],
             Self::DevelopmentStream => &["-DCRUMB_DEVELOPMENT=1", "-DCRUMB_PACED=1"],
             Self::Cocoa => &["-DCRUMB_COCOA=1", "-DCRUMB_PACED=1"],
         }
@@ -274,14 +278,14 @@ impl Presenter {
 
     const fn source_compile_args(self) -> &'static [&'static str] {
         match self {
-            Self::Ppm | Self::DevelopmentStream => &[],
+            Self::Ppm | Self::Replay | Self::DevelopmentStream => &[],
             Self::Cocoa => &["-x", "objective-c"],
         }
     }
 
     const fn link_args(self) -> &'static [&'static str] {
         match self {
-            Self::Ppm | Self::DevelopmentStream => &[],
+            Self::Ppm | Self::Replay | Self::DevelopmentStream => &[],
             Self::Cocoa => &[
                 "-framework",
                 "AppKit",
@@ -316,6 +320,21 @@ pub fn build(
         llvm_ir,
         environment,
         Presenter::Ppm,
+        resolution,
+    )
+}
+
+pub(crate) fn build_for_replay(
+    source_path: &Path,
+    llvm_ir: &str,
+    environment: &BuildEnvironment,
+    resolution: Resolution,
+) -> Result<BuildArtifacts, String> {
+    build_with_presenter(
+        source_path,
+        llvm_ir,
+        environment,
+        Presenter::Replay,
         resolution,
     )
 }
@@ -542,7 +561,7 @@ fn compile_runtime(
     presenter: Presenter,
     resolution: Resolution,
 ) -> Result<Vec<PathBuf>, String> {
-    let runtime_sources = crate::runtime_sources::RuntimeSources::materialize(build_dir)?;
+    let runtime_sources = crate::runtime_sources::ScratchDir::materialize(build_dir)?;
     let crumb_dir = &runtime_sources.directory;
     let common_sources = [
         "crumb.c",

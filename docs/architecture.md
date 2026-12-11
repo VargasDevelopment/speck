@@ -120,6 +120,13 @@ pointer into nested storage. Fixed arrays lower to ordinary `[N x T]` LLVM
 values and storage; local literals use `insertvalue`, globals use native
 aggregate initializers, and element addresses use `getelementptr`.
 
+Compact array literals carry a zero fill or quoted text in the AST.
+`sema/array_seed.rs` checks their contextual shape and bounds expansion before
+materializing constant elements. Both constant evaluators reuse that logic.
+The backend emits `zeroinitializer` for a zero fill and for arrays whose
+contents have all-zero bit patterns. This keeps negative floating zero distinct.
+Text lowers to normal integer array values. CRuMB needs no text or font API.
+
 Named records lower to LLVM named aggregate types such as
 `%spk_struct_Platform = type { i32, i32, i32, i32 }`. Locals and globals use
 that value type directly. Field lvalues use their declaration index in
@@ -198,17 +205,19 @@ another key inventory. Old IDs remain stable; new keys append to the catalog.
 CRuMB's graphics path is split by responsibility:
 
 - `framebuffer.c` owns a packed, row-major RGB framebuffer with per-game dimensions (320x180 by default) and implements
-  clear and clipped filled-rectangle rasterization.
+  clear and clipped rectangle rasterization, including per-channel integer alpha blending.
 - `input.c` owns fixed current, pressed, and released bytes for the shared keyboard catalog's
   key identifiers plus the runtime quit flag. It allocates nothing,
   bounds-checks every public query, and can be manipulated directly by tests.
 - `present_ppm.c` is selected for normal builds. After every `spk_draw`, it
   overwrites `build/frame.ppm` with a dependency-free binary P6 PPM image.
+  A separately compiled replay variant adds scripted input and writes only
+  the final frame.
 - `present_stream.c` is selected only by `speck dev`. It connects to a loopback
   TCP listener created by the development host, sends length-checked,
   sequence-numbered complete RGB frames, and receives separate fixed-size input
   records over the reverse direction of that socket.
-- `present_cocoa.m` is selected only by `speck run` on macOS ARM64. It owns the
+- `present_cocoa.m` is selected by `speck run` and `speck build --native` on macOS ARM64. It owns the
   AppKit window, native-key translation, event pumping, focus-loss release,
   CoreGraphics image presentation, backing-pixel scaling, and window-close
   request.
@@ -242,16 +251,32 @@ The interactive frame lifecycle is deliberately explicit:
 
 If a down and up transition are both drained in step 2, `pressed` and
 `released` are both true for that frame while `down` is false. Repeated events
-that do not change held state set no transition flag. The PPM poll hook is a
+that do not change held state set no transition flag. The ordinary PPM poll hook is a
 no-op, preserving deterministic five-frame output.
+
+## Headless replay
+
+`src/cli/replay.rs` validates [keyboard scripts](replay.md) against the key
+catalog. The driver isolates saves and passes a private native-endian input
+file on stdin. It contains a 32-bit total frame count followed by runs with
+a 32-bit duration and one held byte per catalog key. The replay variant of
+`present_ppm.c` applies each new set through `crumb_input_set_key`. This
+preserves the same transition semantics as interactive play. It skips
+intermediate disk writes and stops after presenting the last requested frame
+or the frame calling `quit()`. Neither the script parser nor its input channel
+enters ordinary game builds.
 
 ## Native Cocoa presenter
 
 `speck run game.spk` selects Cocoa only for a native macOS ARM64 host and emits
-separately named `_native` IR, bitcode, objects, and executable artifacts. The
+separately named `_native` IR, bitcode, objects, and executable artifacts.
+`speck build game.spk --native` selects the same presenter with plain code
+generation and returns without starting the game. The Cocoa window reuses the
+compiler's zero-terminated `spk_game_title` bytes. Storage hashes the full
+title using its explicit byte length. The
 toolchain compiles `present_cocoa.m` explicitly as Objective-C and links AppKit
-and CoreGraphics only for that variant. Apple Clang's framework autolinking also
-records CoreFoundation, `libobjc`, and `libSystem` as direct system loads. PPM,
+and CoreGraphics along with AudioToolbox for that variant. Apple Clang's framework autolinking also
+records Foundation, CoreFoundation, `libobjc`, and `libSystem` as direct system loads. PPM,
 browser-development, and normal Linux builds never compile the `.m` file or see
 Apple framework arguments.
 
@@ -372,7 +397,7 @@ tool. They do not appear in a generated normal game executable.
 - The browser transport keeps only the newest frame and has no compression,
   authentication, TLS, persistent browser connection, or hot reload. Its HTTP listener is
   loopback-only unless the developer explicitly selects another bind address.
-- Software drawing is limited to clear and filled rectangles in RGB888 format.
+- Software drawing supports clearing and opaque or blended rectangles in RGB888 format.
 - Global initialization is deliberately compile-time-only; local constants and
   general compile-time execution do not exist.
 - Range loops support only an exclusive `i32` upper bound and unit positive
