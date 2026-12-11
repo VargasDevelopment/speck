@@ -1,0 +1,186 @@
+import "ink.spk" as p
+import "wake.spk" as w
+
+const BLACK: i32 = 0x160f24
+const MAROON: i32 = 0x642138
+const RUST: i32 = 0xb33132
+const PEEL: i32 = 0xf25225
+const FIRE: i32 = 0xff8631
+const AMBER: i32 = 0xffb939
+const SUN: i32 = 0xffe47c
+
+fn lobe(x: i32, y: i32, a: i32, b: i32, c: i32) -> void { p::oval(x,y,a,b,c,255) }
+fn spot(x: i32, y: i32, r: i32) -> void {
+    lobe(x,y+1,r+1,r,AMBER)
+    lobe(x,y,r+1,r,BLACK)
+    if r >= 3 { lobe(x-1,y-1,r-1,1,0x463049) }
+}
+
+fn foot(x: i32, y: i32, side: i32, swing: i32) -> void {
+    let u: i32 = x-16
+    let v: i32 = y+side*6
+    let hx: i32 = u-8+swing
+    if x > 250 { hx = u+14-swing }
+    let hy: i32 = v+side*12
+    for pass in 0..3 {
+        let c: i32 = BLACK
+        if pass == 1 { c = RUST }
+        if pass == 2 { c = FIRE }
+        for j in 0..16 {
+            let k: i32 = x-j*16/15
+            let a: i32 = y+j*side*6/15
+            p::disc(k,a-pass/2,7-pass*2,c)
+            p::disc(u+(hx-u)*j/15,v+(hy-v)*j/15-pass/2,6-pass*2,c)
+        }
+        for toe in 0..4 {
+            let dx: i32 = -12+toe*6
+            if x > 250 { dx += 7 }
+            let dy: i32 = (10-p::abs(toe*2-3)*2)*side
+            let tx: i32 = hx+dx
+            let ty: i32 = hy+dy
+            for j in 0..10 {
+                p::disc(hx+j*dx/9,hy+j*dy/9,3-pass,c)
+            }
+            p::disc(tx,ty,4-pass,c)
+            if pass == 2 { p::box(tx-1,ty-1,2,1,SUN) }
+        }
+    }
+    spot(u,v-2,2)
+    p::line(x-1,y-3,u,v-3,AMBER)
+}
+
+fn head(x: i32, y: i32, t: i32) -> void {
+    // The far brow breaks the flat shovel-shaped silhouette.
+    lobe(x+23,y-14,11,10,BLACK)
+    lobe(x+23,y-14,9,8,FIRE)
+    p::disc(x+26,y-17,5,BLACK)
+    p::box(x+27,y-20,2,2,p::MILK)
+    lobe(x+11,y,38,21,BLACK)
+    lobe(x+24,y-1,31,17,BLACK)
+    lobe(x+17,y+3,34,16,MAROON)
+    lobe(x+21,y+4,30,14,PEEL)
+    lobe(x+24,y+4,28,12,AMBER)
+    lobe(x+28,y+6,20,8,SUN)
+    lobe(x+12,y-4,36,17,BLACK)
+    lobe(x+13,y-5,36,15,RUST)
+    lobe(x+19,y-5,34,13,FIRE)
+    lobe(x+28,y-4,25,11,FIRE)
+    lobe(x+20,y-9,26,8,AMBER)
+    lobe(x+36,y-7,13,6,AMBER)
+    lobe(x+6,y-5,24,15,PEEL)
+    lobe(x+7,y-8,20,12,FIRE)
+    p::line(x+22,y-16,x+37,y-13,SUN)
+    p::line(x+37,y-13,x+48,y-9,SUN)
+    p::box(x+31,y-12,6,1,0xfff0a4)
+    p::box(x+40,y-9,2,1,0xfff0a4)
+    for j in 0..44 {
+        let dy: i32 = 9-(j-18)*(j-18)/93
+        p::box(x+9+j,y+dy,1,2,BLACK)
+        p::box(x+9+j,y+dy+2,1,1,0xff9950)
+    }
+    p::box(x+8,y+5,4,2,BLACK)
+    lobe(x+44,y-5,2,1,MAROON)
+    p::box(x+43,y-6,2,1,BLACK)
+    p::box(x+45,y-3,3,1,SUN)
+    spot(x-12,y+3,4)
+    spot(x-18,y-6,2)
+    spot(x-5,y+11,2)
+    spot(x+26,y-9,2)
+    lobe(x+17,y+1,5,2,0xffaa41)
+    p::box(x+16,y,2,1,SUN)
+    p::box(x+19,y+3,2,1,SUN)
+    p::box(x+23,y+1,1,1,SUN)
+    // Eye, amber iris and the moon reflected in it.
+    lobe(x+5,y-10,14,13,BLACK)
+    lobe(x+5,y-10,12,12,AMBER)
+    lobe(x+5,y-9,12,11,RUST)
+    if t%317 > 304 {
+        lobe(x+5,y-9,12,10,FIRE)
+        lobe(x+5,y-9,9,1,BLACK)
+        return
+    }
+    p::disc(x+6,y-10,10,BLACK)
+    p::disc(x+6,y-10,8,AMBER)
+    lobe(x+7,y-11,7,7,BLACK)
+    lobe(x+10,y-14,3,2,0xffffec)
+    p::box(x+11,y-13,2,2,0xffffec)
+    p::box(x+3,y-8,2,2,0x699197)
+    p::box(x+3,y-3,5,1,SUN)
+}
+
+fn spine(i: i32, time: f32) -> w::Point {
+    let t: f32 = f32(i)/100.0
+    let a: w::Point = w::point(147.0,150.0+7.0*sin(time))
+    let b: w::Point = w::point(66.0,119.0-10.0*sin(time))
+    let c: w::Point = w::point(78.0,208.0)
+    let d: w::Point = w::point(190.0,164.0)
+    if i >= 100 {
+        t -= 1.0
+        a = d
+        b = w::point(234.0,142.0)
+        c = w::point(250.0,177.0)
+        d = w::point(305.0,147.0+3.0*sin(time+2.0))
+    }
+    let q: f32 = 1.0 - t
+    return w::add(w::add(w::scale(a,q*q*q), w::scale(b,3.0*t*q*q)),
+                  w::add(w::scale(c,3.0*t*t*q),w::scale(d,t*t*t)))
+}
+
+fn show(t: i32) -> void {
+    let time: f32 = f32(t)*0.038
+    let swing: i32 = i32(4.0*sin(time))
+    p::glow(240,163,161,55,0xfa7242,45)
+    p::oval(233,182,137,15,p::INK,125)
+    for i in 0..46 {
+        let x: i32 = p::seed(i+32,242)+98
+        let y: i32 = p::seed(i+534,19)+180
+        p::veil(x+i32(4.0*sin(f32(i)+time)),y,p::seed(i,26)+1,1,FIRE,69-(y-180)*3)
+    }
+    for i in 0..4 {
+        let k: i32 = (t+i*23)%92
+        p::ripple(236,177,110+k/2,5+k/5,0x7bfff0,115-k)
+    }
+    foot(264,152,-1,swing)
+    foot(206,155,-1,-swing)
+    let body: [w::Point; 201] = [..]
+    for i in 0..201 { body[i] = spine(i,time) }
+    for pass in 0..6 {
+        for i in 0..201 {
+            let x: i32 = i32(body[i].x)
+            let y: i32 = i32(body[i].y)
+            let r: i32 = 1+i/8
+            if i > 105 { r = 14 + i32(5.0*sin(f32(i-105)*0.035)) }
+            if pass == 0 { p::disc(x,y,r+2,BLACK) }
+            if pass == 1 { p::disc(x,y,r,MAROON) }
+            if pass == 2 { p::disc(x,y-1,r-1,RUST) }
+            if pass == 3 { p::disc(x,y-r/6,r*4/5,PEEL) }
+            if pass == 4 { p::disc(x,y-r/3,r*3/5,FIRE) }
+            if pass == 5 { p::disc(x,y-r*2/3,r/5,AMBER) }
+        }
+    }
+    for i in 0..23 {
+        let j: i32 = 43+i*7
+        let x: i32 = i32(body[j].x)
+        let y: i32 = i32(body[j].y)
+        let r: i32 = j/58
+        if j > 87 {
+            spot(x,y+2+i%3,r+1)
+            if i%2 == 0 { spot(x+3,y-9,r) }
+            p::box(x-1,y-13,3,1,SUN)
+            p::box(x,y+10,4,1,AMBER)
+        } else { spot(x,y-1,1+i%2) }
+    }
+    foot(207,164,1,swing)
+    foot(279,160,1,-swing)
+    head(302,i32(body[200].y),t)
+    let x: i32 = 378+i32(7.0*sin(time*0.7))
+    let y: i32 = 131+i32(6.0*sin(time))
+    p::glow(x,y,26,26,AMBER,137)
+    p::glow(x,y,12,12,SUN,200)
+    let flap: i32 = 2+i32(2.0*sin(time*11.0))
+    lobe(x-3,y-3,2,flap+1,0xfff5bc)
+    lobe(x+3,y-3,2,flap+1,0xfff5bc)
+    p::star(x,y,3,0xfffdce)
+    p::box(x-1,y+1,3,3,AMBER)
+    p::box(x-1,y-1,3,3,0xffffff)
+}

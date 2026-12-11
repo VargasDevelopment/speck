@@ -1,0 +1,59 @@
+game "Hellbender route"
+import "../src/pool.spk" as g
+import "../src/wake.spk" as w
+
+fn stick(n: f32) -> i32 {
+    if n > 0.38 { return 1 }
+    if n < -0.38 { return -1 }
+    return 0
+}
+
+// Steer toward an orbit. This pilot has exactly the eight directions and
+// one dash button available to a player. It never writes simulation state.
+fn pilot() -> void {
+    let enemy: i32 = 0
+    while enemy < g::SLOTS && g::foes[enemy].hp <= 0 { enemy += 1 }
+    let target: w::Point = g::foes[enemy].pos
+    let r: f32 = 38.0
+    if g::foes[enemy].kind == g::TWIN {
+        target = w::scale(w::add(target,g::foes[1].pos),0.5)
+        r = 56.0
+    }
+    if g::foes[enemy].kind >= g::KING { r = 44.0 }
+    let offset: w::Point = w::diff(w::head,target)
+    let normal: w::Point = w::unit(offset)
+    let tangent: w::Point = w::point(normal.y,-normal.x)
+    let turn: f32 = (r-w::length(offset))*0.11
+    let aim: w::Point = w::unit(w::add(tangent,w::scale(normal,turn)))
+    let dash: bool = false
+    for i in 0..g::SHOTS {
+        if g::shots[i].life > 0 && w::near(g::shots[i].pos,w::head,13.0) { dash = true }
+    }
+    g::step(stick(aim.x),stick(aim.y),false,dash,false,false)
+}
+
+fn route(difficulty: i32) -> void {
+    let original: i32 = g::difficulty
+    if original != difficulty { g::step(difficulty-original,0,false,false,false,false) }
+    g::step(0,0,true,false,false,false)
+    let n: i32 = 0
+    while n < 30000 && g::mode != g::DAWN && g::mode != g::LOST {
+        if g::mode == g::SWIM {
+            pilot()
+        } else {
+            if g::mode == g::MOLT && g::age == 1 && g::room == 10 {
+                g::step(1,0,false,false,false,false)
+            } else {
+                g::step(0,0,g::mode == g::MOLT && g::age == 14,false,false,false)
+            }
+        }
+        n += 1
+    }
+    if g::mode == g::DAWN && g::clutch == 12 && g::score > 0 && g::crowns[difficulty] {
+        print_i32(difficulty + 1)
+    }
+    g::step(0,0,false,false,true,false)
+}
+start { route(0) route(1) route(2) }
+update(dt: f32) {}
+draw {}

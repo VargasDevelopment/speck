@@ -755,4 +755,5 @@ configuration, permissions, and invalid files never terminate the game.
 
 Storage runs on the game host, including for development previews.
 Replay uses an isolated temporary directory for each invocation. Other
-tests should provide an isolated `SPECK_SAVE_DIR`. The language exposes no arbitrary-path runtime file API.
+tests should provide an isolated `SPECK_SAVE_DIR`. The language exposes no
+arbitrary-path runtime file API.

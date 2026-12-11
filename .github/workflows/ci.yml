@@ -48,6 +48,8 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test every target
         run: cargo test --all-targets
+      - name: Play Hellbender headlessly
+        run: games/hellbender/test.sh
 
   macos-arm64:
     name: macOS ARM64
@@ -75,3 +77,5 @@ jobs:
           cargo test --all-targets -- \
             --skip native_command_builds_runs_and_stops_after_its_frame_limit \
             --skip standalone_build_runs_as_a_bundle_without_development_paths
+      - name: Play Hellbender headlessly
+        run: games/hellbender/test.sh

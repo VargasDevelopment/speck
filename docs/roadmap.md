@@ -31,12 +31,14 @@ every project. New features should earn their place through real programs.
   presentation. Compiler installations carry their CRuMB sources, and process
   shutdown and compiler robustness have dedicated regression coverage.
 
-## Evidence from external programs
+## Evidence from games and sketches
 
 BOOTS, the PULSE arcade game, and the TIDELINES visual sketch live in a separate
-showcase project. Actual games stay outside this compiler repository; small
-regression fixtures belong here when they demonstrate language or runtime
-behavior. BOOTS and Boots Ascent also provide earlier, substantial game code.
+showcase project. [Hellbender](../games/hellbender/README.md) is a
+self-contained game in this checkout so that the compiler and the program
+that exercises it can be built and tested together. Its modules, rules and
+progression tests stay in the game directory. The compiler has no knowledge
+of the game. BOOTS and Boots Ascent also provide earlier, substantial game code.
 
 These programs have already justified narrow additions: array arguments and
 returns make game-owned aggregate helpers reusable, while TIDELINES' periodic
@@ -45,9 +47,14 @@ text-authoring friction, but do not yet define a runtime string or font API.
 Deterministic game checks and visual inspection are useful evidence; they do
 not establish a measured human playthrough duration or settle game feel.
 
+[Hellbender](../games/hellbender/README.md) exercises compact array
+initializers, hexadecimal literals, alpha blending, square roots and
+[scripted keyboard replay](replay.md). Its release path uses the standalone
+macOS ARM64 build and a game-owned local packaging script.
+
 ## Next check-in: sharing and distribution (priority 6)
 
-The next roadmap phase is explicitly deferred for discussion before work starts:
+The broader distribution plan still needs a separate discussion.
 
 - Choose the presentation and launch experience for someone receiving a game.
 - Verify compiler installation and game launch from clean environments.

@@ -1,0 +1,161 @@
+import "ink.spk" as p
+import "wake.spk" as w
+import "pool.spk" as g
+
+const BLACK: i32 = 0x260f22
+
+fn stroke(a: w::Point, b: w::Point, c: i32) -> void {
+    p::line(i32(a.x),i32(a.y),i32(b.x),i32(b.y),c)
+}
+
+fn thread(t: i32) -> void {
+    // Fade the last few inches so the player can judge the remaining length.
+    for j in 1..w::count {
+        let i: i32 = w::count-j
+        let a: w::Point = w::path[i]
+        let b: w::Point = w::path[i-1]
+        let x: i32 = i32(a.x)
+        let y: i32 = i32(a.y)
+        let dim: i32 = w::limit-i
+        let c: i32 = p::MINT
+        if dim < 21 { c = p::mix(0x1d7f86,p::MINT,dim,21) }
+        p::oval(x,y,6,6,0x16d2d7,19)
+        p::oval(x,y,3,3,0x19e5d9,55)
+        stroke(a,b,c)
+        if (i+t/2)%18 == 0 { p::star(x,y,1,0xdffff2) }
+    }
+    if w::count > 9 {
+        let a: w::Point = w::path[w::count-1]
+        p::glow(i32(a.x),i32(a.y),11,11,0x16ded7,118)
+        p::diamond(i32(a.x),i32(a.y),3,p::MINT)
+        p::diamond(i32(a.x),i32(a.y),1,p::MILK)
+    }
+}
+
+fn closure() -> void {
+    if w::flash == 0 { return }
+    let c: i32 = p::MINT
+    if g::caught == 0 { c = 0x489eae }
+    // Collect crossings per scanline. Even-odd fill matches the capture test.
+    let top: i32 = 269
+    let bottom: i32 = 0
+    for i in 0..w::edges {
+        let y: i32 = i32(w::seal[i].y)
+        if y < top { top = y }
+        if y > bottom { bottom = y }
+    }
+    let cuts: [i32; w::CAP] = [..]
+    for y in top..bottom+1 {
+        let count: i32 = 0
+        let a: w::Point = w::seal[w::edges-1]
+        for i in 0..w::edges {
+            let b: w::Point = w::seal[i]
+            if (a.y > f32(y)) != (b.y > f32(y)) {
+                let x: i32 = i32((b.x-a.x)*(f32(y)-a.y)/(b.y-a.y)+a.x)
+                let j: i32 = count
+                while j > 0 && cuts[j-1] > x {
+                    cuts[j] = cuts[j-1]
+                    j -= 1
+                }
+                cuts[j] = x
+                count += 1
+            }
+            a = b
+        }
+        for k in 0..count/2 {
+            p::veil(cuts[2*k],y,cuts[2*k+1]-cuts[2*k],1,c,w::flash*5)
+        }
+    }
+    for j in 0..w::edges {
+        let a: w::Point = w::seal[j]
+        p::oval(i32(a.x),i32(a.y),3,3,c,w::flash*6)
+    }
+}
+
+fn limb(a: w::Point, dir: w::Point, side: f32, kick: f32) -> void {
+    let across: w::Point = w::scale(w::point(-dir.y,dir.x),side)
+    let elbow: w::Point = w::add(a,w::scale(across,7.0))
+    let hand: w::Point = w::add(w::add(elbow,w::scale(dir,kick)),w::scale(across,3.0))
+    stroke(a,elbow,0xff8033)
+    stroke(elbow,hand,p::GOLD)
+    for j in 0..3 {
+        let toe: w::Point = w::add(w::add(hand,w::scale(across,2.0)),w::scale(dir,2.0*f32(j-1)))
+        stroke(hand,toe,0xff9c46)
+    }
+}
+
+fn body(t: i32) -> void {
+    let curve: [w::Point; 22] = [..]
+    curve[0] = w::head
+    let dir: w::Point = w::face
+    let side: w::Point = w::point(-dir.y,dir.x)
+    let pace: f32 = f32(t)*0.19
+    for j in 1..22 {
+        let a: w::Point = w::diff(curve[j-1],w::scale(dir,2.0))
+        if j*2/3 < w::history {
+            let v: w::Point = w::diff(curve[j-1],w::path[j*2/3])
+            if w::length(v) > 1.0 {
+                dir = w::unit(w::add(w::scale(dir,0.52),w::unit(v)))
+                a = w::diff(curve[j-1],w::scale(dir,2.0))
+            }
+        }
+        curve[j] = a
+    }
+    for j in 1..22 {
+        let k: f32 = f32(j)
+        let swing: f32 = k*k*0.009*sin(pace-k*0.42)
+        curve[j] = w::add(curve[j],w::scale(side,swing))
+    }
+    let x: i32 = i32(w::head.x)
+    let y: i32 = i32(w::head.y)
+    p::glow(x,y,25,25,0xff8f30,77)
+    if w::dash > 0 { p::glow(x,y,29,29,p::MINT,172) }
+    for j in 0..2 {
+        let a: i32 = 4+j*6
+        let d: w::Point = w::unit(w::diff(curve[a-1],curve[a+1]))
+        let kick: f32 = sin(pace+f32(j)*3.14159)*3.0
+        limb(curve[a],d,1.0,kick-2.0)
+        limb(curve[a],d,-1.0,-kick-2.0)
+    }
+    for pass in 0..3 {
+        for j in 0..21 {
+            let i: i32 = 21-j
+            let r: i32 = 1+j/5
+            if i >= 5 && i <= 11 { r += 1 }
+            let u: i32 = i32(curve[i].x)
+            let v: i32 = i32(curve[i].y)
+            if pass == 0 { p::disc(u,v+1,r+1,BLACK) }
+            if pass == 1 { p::disc(u,v,r,0xf95b21) }
+            if pass == 2 {
+                p::disc(u,v-1,r-1,p::GOLD)
+            }
+        }
+    }
+    for j in 0..5 {
+        let a: w::Point = curve[4+j*3]
+        let mark: w::Point = w::add(a,w::scale(side,1.2*sin(f32(j)*3.63)))
+        p::disc(i32(mark.x),i32(mark.y),1,BLACK)
+    }
+    p::disc(x,y,8,BLACK)
+    p::disc(x,y,7,0xff7426)
+    p::disc(x,y-1,6,0xffb338)
+    for i in 0..2 {
+        let eye: w::Point = w::add(w::add(w::head,w::scale(w::face,2.0)),w::scale(side,f32(i*10-5)))
+        let u: i32 = i32(eye.x)
+        let v: i32 = i32(eye.y)
+        p::disc(u,v,3,0xff8628)
+        p::disc(u,v,2,BLACK)
+        p::box(u,v-1,1,1,p::MILK)
+    }
+    let nose: w::Point = w::add(w::head,w::scale(w::face,4.0))
+    p::box(i32(nose.x)-1,i32(nose.y)-1,2,2,0xffef8a)
+    if g::safe > 0 && (g::safe/5)%2 == 0 {
+        p::ripple(x,y,11,11,p::MILK,152)
+    }
+    if w::rest > 0 {
+        for i in 0..(w::recovery-w::rest)*24/w::recovery {
+            let dot: w::Point = w::radial(f32(i)*0.2618-1.57,13.0)
+            p::box(x+i32(dot.x),y+i32(dot.y),1,1,p::MILK)
+        }
+    }
+}

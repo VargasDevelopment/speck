@@ -1,0 +1,8 @@
+# Hold each chord for this many frames. Seal a clockwise loop.
+1 KEY_ENTER
+24 KEY_UP
+48 KEY_RIGHT
+48 KEY_DOWN
+48 KEY_LEFT
+24 KEY_UP
+32

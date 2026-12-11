@@ -1,0 +1,66 @@
+import "ink.spk" as p
+
+// Hand-cut capitals. The serifs overhang their stems by two steps.
+const GLYPH: [[i32; 15]; 7] = [
+    [0x387,0x186,0x186,0x186,0x186,0x186,0x1fe,0x1fe,0x186,0x186,0x186,0x186,0x186,0x186,0x387],
+    [0x3ff,0x187,0x183,0x181,0x180,0x184,0x1fc,0x1fc,0x184,0x180,0x181,0x181,0x183,0x187,0x3ff],
+    [0x3e0,0x1c0,0x180,0x180,0x180,0x180,0x180,0x180,0x180,0x180,0x181,0x181,0x183,0x187,0x3ff],
+    [0x3fc,0x18e,0x187,0x183,0x183,0x186,0x1fc,0x1fe,0x187,0x183,0x183,0x183,0x187,0x18e,0x3fc],
+    [0x387,0x1c2,0x1c2,0x1e2,0x1e2,0x172,0x172,0x13a,0x13a,0x11e,0x11e,0x10e,0x10e,0x106,0x386],
+    [0x3f8,0x19c,0x18e,0x187,0x183,0x183,0x183,0x183,0x183,0x183,0x183,0x187,0x18e,0x19c,0x3f8],
+    [0x3fc,0x18e,0x187,0x183,0x183,0x187,0x18e,0x1fc,0x1b8,0x19c,0x19c,0x18e,0x18e,0x187,0x387]
+]
+const WORD: [i32; 10] = [0,1,2,2,3,1,4,5,1,6]
+fn cell(letter: i32, x: i32, y: i32) -> bool {
+    if x < 0 || y < 0 || x >= 10 || y >= 15 { return false }
+    let n: i32 = GLYPH[letter][y]
+    for i in 0..9-x { n /= 2 }
+    return n % 2 == 1
+}
+
+fn title(y: i32, tick: i32) -> void {
+    for pass in 0..3 {
+        for i in 0..10 {
+            let letter: i32 = WORD[i]
+            let top: i32 = y + (i*(9-i))/5
+            let left: i32 = 63 + i*36
+            for r in 0..15 {
+                let c: i32 = p::mix(0xfffeed,0xffda8f,r,15)
+                if r >= 7 { c = p::mix(0xffb052,0xffe5a9,r-7,8) }
+                for j in 0..10 {
+                    if cell(letter,j,r) {
+                        let x: i32 = left+j*3
+                        let v: i32 = top+r*3
+                        let h: i32 = 3
+                        if (i == 0 || i == 9) && r == 14 { h = 6 }
+                        if pass == 0 { p::box(x-3,v-3,9,h+10,0x061322) }
+                        if pass == 1 { p::box(x,v+1,4,h+3,0x9a3e24) }
+                        if pass == 2 {
+                            p::box(x,v,3,h,c)
+                            if !cell(letter,j-1,r) { p::box(x,v,1,h,0xfff1b6) }
+                            if !cell(letter,j+1,r) { p::box(x+2,v,1,h,0xe48a3f) }
+                            if !cell(letter,j,r-1) { p::box(x,v,3,1,0xfffee2) }
+                            if !cell(letter,j,r+1) { p::box(x,v+h-1,3,1,0xea702b) }
+                            if p::abs(x+r*2-tick%360*3) < 8 { p::veil(x,v,3,h,p::MILK,144) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for i in 0..2 {
+        let x: i32 = 78 + i*324
+        let v: i32 = y+52
+        for k in 0..13 {
+            p::box(x-12+k,v+k,25-k*2,1,p::INK)
+            p::box(x-10+k,v+k,21-k*2,1,0xee813b)
+        }
+        p::diamond(x,v+3,4,0xffefaf)
+        p::star(47+i*386,y+24,4,p::GOLD)
+    }
+    for j in 0..3 {
+        let x: i32 = 67 + j*174
+        let t: i32 = (tick + j*57) % 183
+        if t < 37 { p::star(x,y+3,4-p::abs(18-t)/5,0xfffde7) }
+    }
+}

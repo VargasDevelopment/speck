@@ -1,0 +1,75 @@
+import "ink.spk" as p
+import "type.spk" as f
+import "wake.spk" as w
+import "lake.spk" as lake
+import "portrait.spk" as hero
+import "pool.spk" as g
+
+// The same little swimmers leave each seal and return for the trip home.
+fn fry(x: i32, y: i32, t: i32, side: i32, c: i32) -> void {
+    let k: f32 = f32(t)*0.18
+    for j in 0..11 {
+        let i: i32 = 10-j
+        let h: i32 = 1+j/5
+        let v: i32 = y+i32(f32(i)*0.27*sin(k-f32(i)*0.57))
+        p::box(x-side*i,v-h/2,1,h+1,0x09263a)
+        p::box(x-side*i,v-h/2,1,h,c)
+    }
+    p::box(x-4*side,y-3,1,7,c)
+    p::disc(x,y,4,p::INK)
+    p::disc(x,y,3,c)
+    p::box(x+side,y-2,1,1,p::NIGHT)
+    p::box(x+side,y+1,1,1,p::NIGHT)
+    p::box(x,y-1,1,1,p::MILK)
+}
+
+fn hatch() -> void {
+    let t: i32 = g::age
+    for i in 0..8 {
+        let a: f32 = f32(i)*2.39+f32(t)*0.009
+        let c: w::Point = w::radial(a, f32(t)*1.57)
+        let x: i32 = i32(g::foes[0].pos.x)
+        let y: i32 = i32(g::foes[0].pos.y)
+        if g::room%4 == 3 { x = 240 y = 142 }
+        let j: i32 = 1
+        if c.x < 0.0 { j = -1 }
+        fry(x+i32(c.x),y+i32(c.y)*2/3,t+i*7,j,p::MINT)
+    }
+}
+
+fn sunrise(t: i32) -> void {
+    lake::sky(t)
+    let warmth: i32 = t*2
+    if warmth > 204 { warmth = 204 }
+    for y in 0..125 {
+        let c: i32 = p::mix(0x984785,0xff994f,y,125)
+        p::veil(0,y,480,1,c,warmth*(y+60)/185)
+    }
+    p::glow(240,66,186,136,0xffae40,warmth)
+    p::disc(240,43,31,0xfff3c3)
+    lake::water(t)
+    p::veil(0,126,480,94,0xff8753,warmth/4)
+    p::glow(240,133,98,39,p::GOLD,warmth)
+    for i in 0..12 {
+        let x: i32 = (t+i*43)%511-17
+        let y: i32 = 137+i%4*18+i32(7.0*sin(f32(t)*0.04+f32(i)))
+        fry(x,y,t+i*12,1,p::MINT)
+    }
+    hero::show(t)
+    lake::banks(t)
+    p::veil(0,204,480,66,p::INK,170)
+    p::veil(117,79,246,38,p::NIGHT,200)
+    f::heading("DAYBREAK",84,p::GOLD)
+    f::center("TWELVE BROODS SWIM HOME",104,p::MILK)
+    f::label("SCORE",144,215,p::TEAL)
+    f::number(g::score,223,215,7,p::MILK)
+    f::label("CHAIN",262,215,p::TEAL)
+    f::number(g::best_chain,330,215,2,p::MILK)
+    if !g::written { f::center("SAVE UNAVAILABLE",232,p::ROSE) }
+    else {
+        if g::record { f::center("NEW RECORD",232,p::GOLD) }
+        else { f::center("THE SPRING RUNS CLEAR",232,p::MINT) }
+    }
+    f::center("ENTER   DIVE AGAIN     ESC   TITLE",251,p::MILK)
+    if t < 36 { p::veil(0,0,480,270,p::MILK,216-t*6) }
+}

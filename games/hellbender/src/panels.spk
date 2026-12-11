@@ -1,0 +1,222 @@
+import "ink.spk" as p
+import "type.spk" as f
+import "pool.spk" as g
+import "song.spk" as song
+import "wake.spk" as w
+import "spirits.spk" as s
+import "flora.spk" as flora
+
+fn frame(x: i32,y: i32,width: i32,height: i32,c: i32) -> void {
+    p::box(x-2,y+2,width+4,height,p::INK)
+    p::box(x,y,width,height,0x0a1b2b)
+    p::box(x,y,width,1,c)
+    p::box(x,y+height-1,width,1,c)
+    for i in 0..2 {
+        let u: i32 = x+i*(width-1)
+        p::box(u,y,1,height,c)
+        p::diamond(u,y,3,c)
+        p::diamond(u,y+height-1,3,c)
+    }
+}
+
+fn banner(text: [i32; 40], y: i32, c: i32) -> void {
+    let width: i32 = f::width(text,1,2)+32
+    p::veil(240-width/2,y-5,width,16,p::INK,219)
+    p::diamond(247-width/2,y+3,2,c)
+    p::diamond(233+width/2,y+3,2,c)
+    f::center(text,y,c)
+}
+
+fn heart(x: i32,y: i32,full: bool) -> void {
+    let c: i32 = 0x343650
+    if full { c = p::ROSE }
+    p::box(x,y+1,9,3,c)
+    p::box(x+1,y,3,1,c)
+    p::box(x+5,y,3,1,c)
+    for j in 1..5 { p::box(x+j,y+3+j,9-2*j,1,c) }
+    if full { p::box(x+1,y+1,2,1,0xffdfb0) }
+}
+
+fn hud() -> void {
+    p::box(0,0,480,25,p::NIGHT)
+    p::box(0,24,480,1,0x376071)
+    for i in 0..g::hearts { heart(10+i*11,5,i<g::health) }
+    f::label("DASH",10,16,p::MILK)
+    p::box(39,17,48,3,0x243959)
+    p::box(39,17,48*(w::recovery-w::rest)/w::recovery,3,p::TEAL)
+    if w::rest == 0 { p::box(39,17,48,1,p::MINT) }
+    for i in 0..3 {
+        let c: i32 = 0x3d4955
+        if i < g::light%3 { c = p::GOLD }
+        p::diamond(96+i*8,18,3,c)
+    }
+    f::center(g::NAMES[g::room],5,p::MILK)
+    if g::room%4 == 3 {
+        let hp: i32 = 4+g::room/4+g::difficulty-1
+        for i in 0..hp {
+            let c: i32 = 0x3c283c
+            if i < g::foes[0].hp { c = p::ROSE }
+            p::box(240-(hp*14)/2+i*14,16,12,4,c)
+        }
+    } else {
+        for i in 0..12 {
+            let c: i32 = 0x365267
+            if i < g::room { c = p::TEAL }
+            if i == g::room { c = p::GOLD }
+            p::diamond(196+i*8,18,2,c)
+        }
+    }
+    f::label("SCORE",391,5,p::GOLD)
+    f::number(g::score,468,5,7,p::MILK)
+    if g::chain > 0 {
+        f::label("CHAIN X",390,15,p::MINT)
+        f::number(g::chain,437,15,1,p::MILK)
+        p::box(443,17,25*g::window/280,2,p::MINT)
+    } else {
+        f::label("BEST",391,15,p::TEAL)
+        f::number(g::records[g::difficulty],468,15,7,p::TEAL)
+    }
+    if g::lit > 0 {
+        p::glow(104,17,24,9,p::GOLD,g::lit*2)
+        if g::light%3 == 0 { f::label("+1",122,15,p::GOLD) }
+    }
+    if song::muted { f::label("MUTE",348,10,0x8ba0aa) }
+}
+
+fn lesson(t: i32) -> void {
+    // A demonstration running in the actual first pond. It never hurts.
+    for i in 0..64 {
+        let a: w::Point = w::radial(f32(i)*0.098175,54.0)
+        let u: i32 = 240+i32(a.x)
+        let v: i32 = 143+i32(a.y)
+        let alpha: i32 = 86
+        if i == (t/3+32)%64 { alpha = 255 }
+        p::veil(u,v,2,2,p::MINT,alpha)
+    }
+    let b: w::Point = w::radial(f32(t%192)*0.032725+3.14159,54.0)
+    p::star(240+i32(b.x),143+i32(b.y),2,p::MINT)
+    banner("SWIM AROUND THE RED EYE",54,p::MILK)
+    if w::count >= w::limit && t%300 < 165 {
+        banner("MAKE A SMALLER LOOP BEFORE IT FADES",216,p::MINT)
+    } else { banner("CROSS YOUR GLOWING TRAIL TO SEAL IT",216,p::MINT) }
+    f::center("ARROWS OR WASD   /   SPACE TO DASH",237,0xb5dddc)
+}
+
+fn hint(t: i32) -> void {
+    if g::room == 0 && g::mode == g::SWIM { lesson(t) return }
+    if g::mode != g::SWIM { return }
+    if g::linked > 0 { banner("BIND BOTH SISTERS IN ONE LOOP",41,s::LILAC) return }
+    if g::time < 181 && g::wave == 0 {
+        if g::room == 1 { banner("DODGE RED   /   3 GOLD FOR A HEART",40,p::GOLD) }
+        if g::room == 2 { banner("DASH THROUGH DANGER WITH SPACE",40,p::MINT) }
+        if g::room == 3 { banner("LOOP THE KING UNTIL HIS CROWN FALLS",40,p::MILK) }
+        if g::room == 4 { banner("STEP OFF THE DOTTED LINE",40,p::ROSE) }
+        if g::room == 5 { banner("BIND BOTH SISTERS IN ONE LOOP",40,s::LILAC) }
+        if g::room == 8 { banner("LOOPS SWALLOW RED SPARKS TOO",40,p::MILK) }
+        if g::room == 11 { banner("CLOSE THE MOUTH OF NIGHT",40,p::GOLD) }
+    }
+}
+
+const SKIN: [[i32; 40]; 10] = [
+    "LONGTAIL","RAPIDS","OAK SKIN","BOW WAVE","SOFT KNOT","SLIPSTREAM",
+    "FEAST","DELUGE","SECOND SUN","FANG"
+]
+const POWER: [[i32; 40]; 10] = [
+    "A LONGER GLOWING TRAIL","DASH TWICE AS OFTEN","TWO EXTRA HEARTS","DASH ERASES NEARBY SPARKS",
+    "SEAL FROM FARTHER AWAY","CATCH TO REFILL DASH","CATCH TWO TO HEAL","CATCH TO CLEAR ALL SPARKS",
+    "RETURN ONCE WITH 3 HEARTS","DOUBLE GUARDIAN DAMAGE"
+]
+fn molt() -> void {
+    p::veil(0,0,480,270,p::INK,168)
+    f::heading("SHED YOUR SKIN",40,p::MILK)
+    f::center("CHOOSE A GIFT FOR THIS DIVE",64,p::TEAL)
+    for i in 0..2 {
+        let x: i32 = 135+i*210
+        let k: i32 = g::room-2+i
+        let c: i32 = p::TEAL
+        if g::choice == i { c = p::GOLD }
+        frame(x-94,87,188,103,c)
+        p::glow(x,120,42,32,c,53)
+        p::ripple(x,120,21,21,c,117)
+        for j in 0..k+3 {
+            let a: w::Point = w::radial(f32(j)*6.283185/f32(k+3)+f32(g::tick)*0.02,14.0)
+            p::diamond(x+i32(a.x),120+i32(a.y),3,c)
+        }
+        p::star(x,120,6,c)
+        f::at(SKIN[k],x,152,c)
+        f::at(POWER[k],x,171,p::MILK)
+        if g::choice == i { p::diamond(x,190,5,p::GOLD) }
+    }
+    f::center("LEFT / RIGHT   THEN   ENTER",218,p::MILK)
+    f::center("MOLTING RESTORES ONE HEART",240,p::TEAL)
+}
+
+fn guide(t: i32) -> void {
+    frame(57,22,366,225,p::TEAL)
+    f::heading("FIELD GUIDE",38,p::GOLD)
+    f::center("FREE TWELVE BROODS BEFORE DAWN",60,p::MILK)
+    s::bloom(94,95,f32(t)*0.04,1)
+    s::bloom(94,132,f32(t)*0.04,5)
+    p::diamond(94,170,7,p::GOLD)
+    p::star(94,170,3,p::MILK)
+    f::label("SWIM A LOOP AND CROSS YOUR TRAIL.",129,86,p::MINT)
+    f::label("CATCH EYES AND SPARKS INSIDE IT.",129,98,p::MILK)
+    f::label("RED HURTS. ONLY YOUR HEAD CAN BE HIT.",129,123,p::ROSE)
+    f::label("PINK TWINS NEED ONE SHARED LOOP.",129,135,p::MILK)
+    f::label("CATCH THREE GOLD LIGHTS TO HEAL.",129,160,p::GOLD)
+    f::label("FAST CATCHES BUILD A CHAIN UP TO X8.",129,172,p::MILK)
+    f::center("SWIM  WASD / ARROWS    DASH  SPACE",199,p::MINT)
+    f::center("PAUSE  ESC    SOUND  M    BACK  H",220,p::MILK)
+}
+
+fn pause() -> void {
+    p::veil(0,0,480,270,p::INK,111)
+    frame(99,52,282,169,p::TEAL)
+    f::heading("STILL WATER",70,p::MILK)
+    f::center("WASD / ARROWS   SWIM     SPACE   DASH",101,p::MINT)
+    f::center("LOOP THE EYES AND CROSS YOUR TRAIL",116,p::MILK)
+    for i in 0..5 {
+        if g::skins[i] != 0 {
+            f::at(SKIN[2*i+g::skins[i]-1],166+i%3*74,141+i/3*12,p::GOLD)
+        }
+    }
+    f::center("ENTER   RESUME      M   SOUND",178,p::MINT)
+    f::center("H   FIELD GUIDE    Q   ABANDON DIVE",198,p::ROSE)
+}
+
+fn clear() -> void {
+    if g::age < 18 { return }
+    if g::wave+1 < g::waves {
+        banner("SECOND TIDE",48,p::MILK)
+        return
+    }
+    p::veil(125,93,230,69,p::INK,219)
+    f::heading("BROOD FREED",104,p::GOLD)
+    if g::perfect { f::center("UNTOUCHED   +200",129,p::MILK) }
+    else { f::center("THE RIVER REMEMBERS",129,p::MILK) }
+    for i in 0..12 {
+        let c: i32 = 0x365267
+        if i <= g::room { c = p::MINT }
+        p::diamond(185+i*10,150,3,c)
+    }
+}
+
+fn loss() -> void {
+    p::veil(0,0,480,270,p::INK,113)
+    frame(101,43,278,186,p::GOLD)
+    f::heading("THE DEEP CALLS",59,p::ROSE)
+    f::center(g::NAMES[g::room],84,p::MILK)
+    f::label("BROODS FREED",151,107,p::TEAL)
+    f::number(g::clutch,326,107,2,p::MILK)
+    f::label("LONGEST CHAIN",151,121,p::TEAL)
+    f::number(g::best_chain,326,121,2,p::MILK)
+    f::label("SCORE",151,135,p::TEAL)
+    f::number(g::score,326,135,7,p::MILK)
+    f::label("BEST",151,149,p::TEAL)
+    f::number(g::records[g::difficulty],326,149,7,p::MILK)
+    if !g::written { f::center("SAVE UNAVAILABLE",172,p::ROSE) }
+    else { if g::record { f::center("NEW RECORD",172,p::GOLD) } }
+    f::center("ENTER   DIVE AGAIN     ESC   TITLE",201,p::MILK)
+    flora::lotus(101,222,6,g::tick)
+    flora::lotus(379,222,6,g::tick)
+}

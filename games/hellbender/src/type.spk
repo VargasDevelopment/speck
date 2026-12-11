@@ -1,0 +1,66 @@
+import "ink.spk" as p
+
+// Each digit holds a four-pixel row, high bit on the left.
+const LETTERS: [i32; 26] = [
+    0x699f99,0xe9e99e,0x788887,0xe9999e,0xf8e88f,0xf8e888,
+    0x78b997,0x99f999,0x722227,0x311196,0x9acaa9,0x88888f,
+    0x9ff999,0x9ddbb9,0x699996,0xe99e88,0x6999b7,0xe99ea9,
+    0x78611e,0xf22222,0x999996,0x999966,0x999ff9,0x996699,
+    0x996222,0xf1248f
+]
+const DIGITS: [i32; 10] = [0x699996,0x262227,0xe1168f,0xe1611e,0x99f111,
+    0xf8e11e,0x68e996,0xf11244,0x696996,0x699711]
+fn shape(code: i32) -> i32 {
+    if code >= 65 && code <= 90 { return LETTERS[code-65] }
+    if code >= 48 && code <= 57 { return DIGITS[code-48] }
+    if code == 45 { return 0x00f000 }
+    if code == 43 { return 0x022f22 }
+    if code == 47 { return 0x112488 }
+    if code == 46 { return 0x000004 }
+    if code == 58 { return 0x040040 }
+    if code == 33 { return 0x444404 }
+    if code == 63 { return 0x691204 }
+    if code == 60 { return 0x248420 }
+    if code == 62 { return 0x842480 }
+    if code == 39 { return 0x440000 }
+    return 0
+}
+fn glyph(x: i32, y: i32, code: i32, size: i32, c: i32) -> void {
+    let bits: i32 = shape(code)
+    for i in 0..24 {
+        if bits % 2 == 1 { p::box(x+(3-i%4)*size, y+(5-i/4)*size, size, size, c) }
+        bits /= 2
+    }
+}
+fn width(s: [i32; 40], size: i32, gap: i32) -> i32 {
+    let n: i32 = 0
+    while n < 40 && s[n] != 0 { n += 1 }
+    return n*(4*size+gap)-gap
+}
+fn write(s: [i32; 40], x: i32, y: i32, size: i32, gap: i32, c: i32) -> void {
+    let i: i32 = 0
+    while i < 40 && s[i] != 0 {
+        glyph(x+i*(4*size+gap),y,s[i],size,c)
+        i += 1
+    }
+}
+fn label(s: [i32; 40], x: i32, y: i32, c: i32) -> void {
+    write(s,x,y,1,2,c)
+}
+fn at(s: [i32; 40], x: i32, y: i32, c: i32) -> void {
+    label(s,x-width(s,1,2)/2,y,c)
+}
+fn center(s: [i32; 40], y: i32, c: i32) -> void { at(s,240,y,c) }
+fn heading(s: [i32; 40], y: i32, c: i32) -> void {
+    let x: i32 = 240-width(s,2,3)/2
+    write(s,x,y+2,2,3,p::INK)
+    write(s,x,y,2,3,c)
+}
+fn number(n: i32, right: i32, y: i32, places: i32, c: i32) -> void {
+    let i: i32 = 0
+    while n > 0 || i < places {
+        glyph(right-i*6-4,y,48+n%10,1,c)
+        n /= 10
+        i += 1
+    }
+}

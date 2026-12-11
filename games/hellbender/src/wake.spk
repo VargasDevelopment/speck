@@ -1,0 +1,143 @@
+// Distances are in pixels. Older samples sit farther down the array.
+// A fast dash and a slow turn both spend the same thread per pixel.
+struct Point { x: f32 y: f32 }
+
+const CAP: i32 = 200
+const STEP: f32 = 3.0
+const HOME: Point = Point { x: 186.0 y: 143.0 }
+let head: Point = HOME
+let face: Point = Point { x: 0.0 y: -1.0 }
+let velocity: Point = Point { x: 0.0 y: 0.0 }
+let path: [Point; CAP] = [..]
+let count: i32 = 0
+let history: i32 = 0
+let limit: i32 = 144
+let seal: [Point; CAP] = [..]
+let edges: i32 = 0
+let flash: i32 = 0
+let dash: i32 = 0
+let rest: i32 = 0
+let recovery: i32 = 88
+let span: f32 = 11.0
+
+fn point(x: f32, y: f32) -> Point { return Point { x: x y: y } }
+fn diff(a: Point, b: Point) -> Point { return point(a.x - b.x, a.y - b.y) }
+fn add(a: Point, b: Point) -> Point { return point(a.x + b.x, a.y + b.y) }
+fn scale(a: Point, n: f32) -> Point { return point(a.x * n, a.y * n) }
+fn dot(a: Point, b: Point) -> f32 { return a.x * b.x + a.y * b.y }
+fn length(a: Point) -> f32 { return sqrt(dot(a, a)) }
+fn unit(a: Point) -> Point {
+    let size: f32 = length(a)
+    if size < 0.0001 { return point(0.0, 0.0) }
+    return scale(a, 1.0 / size)
+}
+fn near(a: Point, b: Point, radius: f32) -> bool {
+    let d: Point = diff(a, b)
+    return dot(d, d) <= radius * radius
+}
+fn radial(angle: f32, radius: f32) -> Point {
+    return point(sin(angle + 1.5707963) * radius, sin(angle) * radius)
+}
+fn clamp(x: f32, low: f32, high: f32) -> f32 {
+    if x < low { return low }
+    if x > high { return high }
+    return x
+}
+
+fn clear_path() -> void {
+    path[0] = head
+    count = 1
+    if history == 0 { history = 1 }
+}
+
+fn reset() -> void {
+    head = HOME
+    face = point(0.0, -1.0)
+    velocity = point(0.0, 0.0)
+    dash = 0
+    rest = 0
+    edges = 0
+    history = 0
+    flash = 0
+    clear_path()
+}
+
+// Signed area filters out doubling back along a straight line. Prefer the
+// oldest contact so that a tight turn near the knot keeps the larger loop.
+fn closed() -> i32 {
+    let area: f32 = 0.0
+    let contact: i32 = 0
+    let last: Point = head
+    for i in 0..count {
+        let a: Point = diff(last, head)
+        let b: Point = diff(path[i], head)
+        area += a.x * b.y - a.y * b.x
+        if i >= 16 && (area > 580.0 || area < -580.0) && dot(b,b) <= span * span {
+            contact = i + 1
+        }
+        last = path[i]
+    }
+    return contact
+}
+
+// The same polygon feeds hit testing and the light left on the water.
+fn inside(p: Point) -> bool {
+    let hit: bool = false
+    let a: Point = seal[edges - 1]
+    for i in 0..edges {
+        let b: Point = seal[i]
+        if (a.y > p.y) != (b.y > p.y) {
+            if p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { hit = !hit }
+        }
+        a = b
+    }
+    return hit
+}
+
+fn thread() -> bool {
+    let taken: i32 = 0
+    while length(diff(head, path[0])) >= STEP {
+        let p: Point = add(path[0], scale(unit(diff(head, path[0])), STEP))
+        if count < limit { count += 1 }
+        // The physical tail keeps following the old bend when a loop seals.
+        if history < 16 { history += 1 }
+        let i: i32 = count - 1
+        if history > count { i = history - 1 }
+        while i > 0 {
+            path[i] = path[i - 1]
+            i -= 1
+        }
+        path[0] = p
+        taken += 1
+    }
+    if taken == 0 { return false }
+    let end: i32 = closed()
+    if end == 0 { return false }
+    edges = end
+    seal[0] = head
+    for i in 1..edges { seal[i] = path[i] }
+    flash = 23
+    clear_path()
+    return true
+}
+
+fn swim(x: i32, y: i32, burst: bool) -> bool {
+    if flash > 0 { flash -= 1 }
+    if rest > 0 { rest -= 1 }
+    if dash > 0 { dash -= 1 }
+    let direction: Point = unit(point(f32(x), f32(y)))
+    if dash == 0 && (x != 0 || y != 0) { face = direction }
+    if burst && rest == 0 {
+        dash = 13
+        rest = recovery
+    }
+    let pace: f32 = 2.25
+    if dash > 4 {
+        velocity = scale(face, 6.9)
+    } else {
+        velocity = add(scale(velocity, 0.65), scale(direction, pace * 0.35))
+    }
+    head.x = clamp(head.x + velocity.x, 16.0, 464.0)
+    head.y = clamp(head.y + velocity.y, 36.0, 253.0)
+    return thread()
+}

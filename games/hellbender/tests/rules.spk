@@ -1,0 +1,71 @@
+game "Hellbender rules"
+import "../src/wake.spk" as w
+import "../src/pool.spk" as g
+
+fn swim(x: i32, y: i32, n: i32) -> void {
+    for i in 0..n { g::step(x,y,false,false,false,false) }
+}
+
+fn lesson() -> void {
+    g::dive()
+    swim(0,-1,24)
+    swim(0,1,24)
+    // Doubling back with no area is not a catch.
+    if w::edges == 0 && g::mode == g::SWIM { print_i32(1) }
+    g::dive()
+    swim(0,-1,24)
+    swim(1,0,48)
+    swim(0,1,48)
+    swim(-1,0,48)
+    swim(0,-1,24)
+    if g::mode == g::CLEAR && g::score == 100 && w::inside(w::point(240.0,143.0))
+        && !w::inside(w::point(80.0,143.0)) { print_i32(2) }
+}
+
+// An asymmetric loop, then one enclosing both sisters and a hostile spark.
+fn sisters() -> void {
+    g::room = 5
+    g::begin()
+    w::edges = 4
+    w::seal[0] = w::point(200.0,100.0)
+    w::seal[1] = w::point(235.0,100.0)
+    w::seal[2] = w::point(235.0,190.0)
+    w::seal[3] = w::point(200.0,190.0)
+    g::snare()
+    if g::linked > 0 && g::foes[0].hp == 1 && g::foes[1].hp == 1 { print_i32(3) }
+    g::bolt(w::point(244.0,140.0), w::point(0.0,1.0))
+    w::seal[1].x = 306.0
+    w::seal[2].x = 306.0
+    g::snare()
+    if g::foes[0].hp == 0 && g::foes[1].hp == 0 && g::chain == 2 && g::shots[0].life == 0 {
+        print_i32(4)
+    }
+}
+
+fn danger() -> void {
+    g::dive()
+    g::safe = 0
+    g::step(1,0,false,true,false,false)
+    g::hurt()
+    let pos: w::Point = w::head
+    g::step(0,0,false,false,true,false)
+    swim(1,0,100)
+    if g::health == g::hearts && g::mode == g::PAUSE && w::near(pos,w::head,0.0) && w::dash == 13 {
+        print_i32(5)
+    }
+    g::step(0,0,true,false,false,false)
+    swim(0,0,16)
+    g::hurt()
+    g::hurt()
+    if g::health == g::hearts-1 && g::injury > 0 { print_i32(6) }
+    g::health = 1
+    g::safe = 0
+    g::hurt()
+    if g::mode == g::LOST { print_i32(7) }
+    swim(0,0,40)
+    g::step(0,0,true,false,false,false)
+    if g::mode == g::SWIM && g::health == g::hearts && g::room == 0 { print_i32(8) }
+}
+start { lesson() sisters() danger() }
+update(dt: f32) {}
+draw {}
