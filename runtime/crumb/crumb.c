@@ -122,6 +122,8 @@ float crumb_frame_delta(void) { return 1.0f / 60.0f; }
 
 float crumb_sin(float angle) { return sinf(angle); }
 
+float crumb_sqrt(float value) { return sqrtf(value); }
+
 void crumb_source_location(const char *path, int line, int column) {
     fprintf(stderr, "%s:%d:%d: ", path, line, column);
 }

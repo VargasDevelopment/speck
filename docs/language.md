@@ -48,6 +48,7 @@ factor        = unary (("*" | "/" | "%") unary)* ;
 unary         = ("-" | "!") unary | postfix ;
 postfix       = primary (("[" expression "]") | ("." identifier))* ;
 primary       = integer | float | "true" | "false"
+              | string | "[" ".." "]"
               | "[" (expression ("," expression)* ","?)? "]"
               | name "{" field_initializer* "}"
               | name | name "(" arguments? ")"
@@ -141,7 +142,10 @@ let x: f32 = 10
 
 `i32` is a signed 32-bit integer with range `-2147483648..2147483647`
 (both endpoints included). Integer literals must fit that range; the negative
-endpoint is accepted as `-2147483648`. `f32` is an IEEE 754 single-precision
+endpoint is accepted as `-2147483648`. A lowercase `0x` prefix selects
+hexadecimal digits (`0`–`9`, `a`–`f`, `A`–`F`). The same signed range applies.
+For example `0xff8050` is a positive integer, `-0x80000000` is the minimum
+and `0xffffffff` is out of range. `f32` is an IEEE 754 single-precision
 floating-point value. Decimal floating literals are rounded to `f32` and must
 remain finite; literals that overflow to infinity are rejected.
 
@@ -227,7 +231,7 @@ let flags: [bool; 3] = [true, false, true]
 
 The length must be a positive integer literal or an `i32` constant. Array
 declarations require an explicit type annotation; array literals are not
-generally inferred. A literal must contain exactly the declared number of
+generally inferred. A list literal must contain exactly the declared number of
 elements, and every element must exactly match the element type. Nested fixed
 arrays follow from the type grammar and use repeated indexing such as
 `matrix[row][column]`; there is no separate multidimensional-array runtime.
@@ -275,6 +279,40 @@ can fold away checks for constant valid indices.
 
 Writing through an indexed path requires a mutable root. A path rooted in an
 immutable `const` array is rejected. Reading an element produces a value.
+
+## Compact array literals
+
+An expected fixed array type supplies the length for two additional literal
+forms. Both follow normal array rules for copying, mutation and indexing.
+
+```speck
+struct Dot { alive: bool pos: [f32; 2] }
+let dots: [Dot; 64] = [..]
+const LABEL: [i32; 6] = "MOSS"
+fn first(a: [i32; 6]) -> i32 { return a[0] }
+start {
+    dots[2].alive = true
+    dots = [..]
+    print_i32(first("RIVER"))
+    print_i32(LABEL[5])
+}
+```
+
+- `[..]` sets each element to zero. Numbers become `0` or positive `0.0`,
+  booleans become `false`, and the same rule applies recursively to every
+  field and nested array. An empty list `[]` still has length zero.
+- A quoted literal in an `[i32; N]` context stores one Unicode scalar value
+  per element, then pads remaining slots with zero. `"A🐸"` in a three-slot
+  array produces `[65, 128056, 0]`. An exact fit has no terminator.
+  The empty literal is all zeros. A longer literal is an error. As with
+  file paths, backslashes are literal and there are no escapes or multiline
+  literals. Glyph coverage and the meaning of zero belong to the program.
+
+Both forms require a declared context such as an initializer, assignment,
+field, argument or return type. There is no standalone string type. To bound
+compiler work each compact literal can expand to at most 65,536 values
+below its root. Each array element and field counts once, including a nested
+aggregate itself and its contents. The normal aggregate depth limit applies.
 
 ## Aggregate composition
 
@@ -462,9 +500,10 @@ the loop variable is an error.
 
 At each iteration Speck checks `i < upper`, runs the body when true, and then
 increments `i` by one. A lower bound greater than or equal to the upper bound
-therefore runs zero iterations. Negative bounds work normally. `..` is accepted
-only in this statement syntax: ranges are not values. There is no inclusive
-range, custom or negative step, array-item iteration, iterator protocol,
+therefore runs zero iterations. Negative bounds work normally. The two dots
+separate range bounds here. In `[..]` they denote zero fill. Speck has no
+range values. The loop has no inclusive bound, custom step, array-item
+iteration, or iterator protocol. Speck has no
 `break`, `continue`, or loop expression.
 
 ## Periodic math
@@ -478,6 +517,12 @@ to preserve useful `f32` input precision during long runs.
 Like other builtins, `sin` is a runtime function, not a constant initializer.
 It requires an explicit `f32` argument; use `f32(integer)` when converting.
 
+## Square roots
+
+`sqrt(value: f32) -> f32` uses single-precision `sqrtf`. It preserves signed
+zero and positive infinity. Negative nonzero arguments and NaN produce NaN.
+Like `sin`, it requires an explicit `f32` operand at runtime.
+
 ## CRuMB functions and graphics
 
 The available effect-only functions all return real `void`:
@@ -486,6 +531,7 @@ The available effect-only functions all return real `void`:
 - `debug_frame(frame: i32, value: f32)`
 - `clear_rgb(r: i32, g: i32, b: i32)`
 - `fill_rect(x: i32, y: i32, width: i32, height: i32, r: i32, g: i32, b: i32)`
+- `blend_rect(x: i32, y: i32, width: i32, height: i32, r: i32, g: i32, b: i32, alpha: i32)`
 
 The built-in ABI and LLVM declarations use `void`; there is no fabricated
 result. RGB components clamp to 0 through 255. Filled rectangles use half-open
@@ -493,8 +539,19 @@ bounds, clip to the game's logical framebuffer, and do nothing for non-positive
 sizes or wholly off-screen rectangles. No graphics-specific language type is
 introduced.
 
-The quoted game title is compile-time metadata, not a general-purpose string
-value. Strings are otherwise absent from the type system.
+`blend_rect` clips like `fill_rect` and clamps alpha to 0 through 255.
+Zero leaves the existing pixel untouched and 255 replaces it. Each RGB
+channel is the nearest integer to
+`(source * alpha + destination * (255 - alpha)) / 255` in stored RGB space.
+Drawing order matters. The framebuffer itself stays opaque.
+
+Like other builtins, `sqrt` and `blend_rect` reserve their names for
+top-level declarations and import aliases. Rename any conflicting names
+when updating an older project.
+
+The quoted game title supplies storage metadata.
+Inside expressions, [quoted literals](#compact-array-literals) supply fixed
+array contents.
 
 ## Audio
 

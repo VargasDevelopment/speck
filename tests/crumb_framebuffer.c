@@ -28,5 +28,16 @@ int main(void) {
     crumb_fill_rect(INT_MIN, INT_MIN, INT_MAX, INT_MAX, 1, 2, 3);
     assert_pixel(2, 0, 0, 128, 255);
     assert_pixel(CRUMB_FRAMEBUFFER_WIDTH - 1, CRUMB_FRAMEBUFFER_HEIGHT - 1, 0, 128, 255);
+    crumb_clear_rgb(0, 255, 12);
+    crumb_blend_rect(-1, -1, 3, 2, INT_MAX, INT_MIN, 13, 128);
+    assert_pixel(0, 0, 128, 127, 13);
+    assert_pixel(1, 0, 128, 127, 13);
+    assert_pixel(2, 0, 0, 255, 12);
+    assert_pixel(0, 1, 0, 255, 12);
+    crumb_blend_rect(INT_MAX, 0, INT_MAX, 1, 9, 9, 9, 1);
+    crumb_blend_rect(0, 0, 2, 1, 9, 9, 9, INT_MIN);
+    assert_pixel(1, 0, 128, 127, 13);
+    crumb_blend_rect(0, 0, INT_MAX, INT_MAX, 1, 2, 3, INT_MAX);
+    assert_pixel(CRUMB_FRAMEBUFFER_WIDTH - 1, CRUMB_FRAMEBUFFER_HEIGHT - 1, 1, 2, 3);
     return 0;
 }
