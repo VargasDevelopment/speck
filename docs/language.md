@@ -545,7 +545,13 @@ channel is the nearest integer to
 `(source * alpha + destination * (255 - alpha)) / 255` in stored RGB space.
 Drawing order matters. The framebuffer itself stays opaque.
 
-Like other builtins, `sqrt` and `blend_rect` reserve their names for
+`read_rgb(x: i32, y: i32) -> i32` reads a pixel from the current logical
+framebuffer as `0xRRGGBB`. Out-of-bounds reads return black (zero). Reads see
+all preceding draws, including blends, in program order. There is no snapshot.
+For example, to mirror a scene in water, sample rows above the surface while
+drawing below it. Sampling uses the same coordinates on all presenters.
+
+Like other builtins, `sqrt`, `blend_rect` and `read_rgb` reserve their names for
 top-level declarations and import aliases. Rename any conflicting names
 when updating an older project.
 

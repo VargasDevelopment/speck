@@ -45,6 +45,7 @@ void crumb_division_fail(int dividend, int divisor);
 void crumb_remainder_fail(int dividend, int divisor);
 void crumb_clear_rgb(int red, int green, int blue);
 void crumb_fill_rect(int x, int y, int width, int height, int red, int green, int blue);
+int crumb_read_rgb(int x, int y);
 void crumb_blend_rect(int x, int y, int width, int height, int red, int green, int blue, int alpha);
 bool crumb_key_down(int key);
 bool crumb_key_pressed(int key);

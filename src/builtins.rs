@@ -117,6 +117,12 @@ pub const FUNCTIONS: &[BuiltinFunction] = &[
         llvm_symbol: "@crumb_blend_rect",
     },
     BuiltinFunction {
+        name: "read_rgb",
+        params: &[ValueType::I32, ValueType::I32],
+        return_type: ReturnType::Value(ValueType::I32),
+        llvm_symbol: "@crumb_read_rgb",
+    },
+    BuiltinFunction {
         name: "key_down",
         params: &[ValueType::I32],
         return_type: ReturnType::Value(ValueType::Bool),

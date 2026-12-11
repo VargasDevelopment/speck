@@ -85,4 +85,13 @@ void crumb_blend_rect(int x, int y, int width, int height, int red, int green, i
     }
 }
 
+int crumb_read_rgb(int x, int y) {
+    if (x < 0 || y < 0 || x >= CRUMB_FRAMEBUFFER_WIDTH || y >= CRUMB_FRAMEBUFFER_HEIGHT) {
+        return 0;
+    }
+    const unsigned char *pixel =
+        pixels + y * CRUMB_FRAMEBUFFER_STRIDE + x * CRUMB_FRAMEBUFFER_CHANNELS;
+    return (pixel[0] << 16) | (pixel[1] << 8) | pixel[2];
+}
+
 const unsigned char *crumb_framebuffer_pixels(void) { return pixels; }

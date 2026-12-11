@@ -44,7 +44,11 @@ start {
     if 1.0 / SIGNED[index] < 0.0 && 1.0 / sqrt(SIGNED[index]) < 0.0 { print_i32(10) }
 }
 update(dt: f32) {}
-draw { clear_rgb(0, 0, 0) blend_rect(0, 0, 1, 1, 255, 1, 0, 128) }
+draw {
+    clear_rgb(0, 0, 0)
+    blend_rect(0, 0, 1, 1, 255, 1, 0, 128)
+    if read_rgb(0, 0) != 0x800100 || read_rgb(1, 0) != 0 { print_i32(-1) }
+}
 "#,
     )
     .unwrap();
