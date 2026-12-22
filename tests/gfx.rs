@@ -44,3 +44,65 @@ fn draw_order_blends_feedback_and_sampling() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("samples its own target"));
     }
 }
+
+#[test]
+fn tape_seeds_start_tracks_pad_edges_and_captures_first_frame_of_run() {
+    let dir = support::workspace();
+    let root = dir.path();
+    std::fs::write(
+        root.join("test.spk"),
+        r#"game "Pad" resolution(1,1)
+let n: i32 = 0
+start {
+    print_i32(load_i32(15, 0))
+    if pad_connected() { print_i32(123) }
+    master_volume(1.0,0.0)
+}
+update(dt: f32) {
+    n+=1
+    if pad_pressed(PAD_A) { print_i32(n) }
+    if pad_released(PAD_A) { print_i32(n) }
+    if pad_axis(PAD_LX) > 0.7 && key_down(KEY_W) { print_i32(88) }
+}
+draw { clear_rgb(n,0,0) }
+"#,
+    )
+    .unwrap();
+    let replay = || {
+        support::run(
+            Command::new(env!("CARGO_BIN_EXE_speck"))
+                .current_dir(root)
+                .args(["replay", "test.spk", "tape", "--audio", "test.pcm"]),
+        )
+    };
+    for bad in [
+        "1\nsave 1 2",
+        "save 16 2\n1",
+        "1 PAD_LT=NaN",
+        "1 PAD_RY=-2",
+        "shot ../bad\n1",
+        "1\nshot x",
+    ] {
+        std::fs::write(root.join("tape"), bad).unwrap();
+        assert_eq!(replay().status.code(), Some(2), "{bad}");
+    }
+    std::fs::write(
+        root.join("tape"),
+        "save 15 -42\n1\nshot fire\n2 KEY_W PAD_A PAD_LX=0.8\n1",
+    )
+    .unwrap();
+    let out = replay();
+    support::assert_success("replay pad", &out);
+    assert!(out.stdout.starts_with(b"-42\n123\n2\n88\n88\n4\n"));
+    assert_eq!(
+        std::fs::metadata(root.join("test.pcm")).unwrap().len(),
+        4 * 3200
+    );
+    let shot = std::fs::read(root.join("build/shots/fire.png")).unwrap();
+    let mut reader = png::Decoder::new(std::io::Cursor::new(shot))
+        .read_info()
+        .unwrap();
+    let mut pixel = [0; 3];
+    reader.next_frame(&mut pixel).unwrap();
+    assert_eq!(pixel, [2, 0, 0]);
+}
