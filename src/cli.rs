@@ -108,12 +108,7 @@ fn native(args: &[OsString]) -> ExitCode {
     };
     let llvm_ir =
         codegen::llvm::emit_for_development(&program, Some(environment.llvm_target_triple()));
-    let artifacts = match toolchain::build_for_native(
-        &path,
-        &llvm_ir,
-        &environment,
-        program.ast().resolution,
-    ) {
+    let artifacts = match toolchain::build_for_native(&path, &llvm_ir, &environment, &program) {
         Ok(artifacts) => artifacts,
         Err(error) => {
             eprintln!("error: {error}");
@@ -309,13 +304,7 @@ fn development(args: &[OsString]) -> ExitCode {
     let llvm_ir =
         codegen::llvm::emit_for_development(&program, Some(environment.llvm_target_triple()));
 
-    match dev::run(
-        &path,
-        &llvm_ir,
-        &environment,
-        &options,
-        program.ast().resolution,
-    ) {
+    match dev::run(&path, &llvm_ir, &environment, &options, &program) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
@@ -407,7 +396,7 @@ fn build(path: &Path, output: Build) -> ExitCode {
     if let Build::Replay(tape, capture) = output {
         let llvm_ir = codegen::llvm::emit_for_development(&program, target);
         let resolution = program.ast().resolution;
-        let result = toolchain::build_for_replay(path, &llvm_ir, &environment, resolution)
+        let result = toolchain::build_for_replay(path, &llvm_ir, &environment, &program)
             .and_then(|artifacts| tape.run(&artifacts.executable, &capture));
         return match result {
             Ok(()) => {
@@ -422,8 +411,13 @@ fn build(path: &Path, output: Build) -> ExitCode {
                 }
                 if let Some(audio) = &capture.audio {
                     println!(
-                        "Replay audio: {} (s16le mono 48000 Hz)",
-                        display_path(audio).display()
+                        "Replay audio: {} (s16le {} 48000 Hz)",
+                        display_path(audio).display(),
+                        if llvm_ir.contains("@spk_uses_stereo = constant i32 1") {
+                            "stereo"
+                        } else {
+                            "mono"
+                        }
                     );
                 }
                 ExitCode::SUCCESS
@@ -440,7 +434,7 @@ fn build(path: &Path, output: Build) -> ExitCode {
     } else {
         toolchain::build
     };
-    match compile(path, &llvm_ir, &environment, program.ast().resolution) {
+    match compile(path, &llvm_ir, &environment, &program) {
         Ok(artifacts) => {
             println!("Built: {}", display_path(&artifacts.executable).display());
             println!("LLVM IR: {}", display_path(&artifacts.llvm_ir).display());

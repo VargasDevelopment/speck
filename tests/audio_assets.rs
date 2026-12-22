@@ -83,7 +83,7 @@ draw {}
     );
 
     let ir = speck::codegen::llvm::emit(&checked);
-    assert!(ir.contains("@spk_sound_asset_1 = private unnamed_addr constant [8 x i8]"));
+    assert!(ir.contains("@spk_sound_asset_1 = external constant [8 x i8]"));
     assert!(ir.contains("store i32 4, ptr %sample_count"));
     assert!(ir.contains("call void @crumb_sound_play(i32 1, float"));
     assert!(ir.contains("call float @crumb_sound_position()"));
@@ -162,14 +162,14 @@ fn sound_diagnostics_are_local_and_keep_missing_or_oversized_dependencies() {
 
     let oversized = work.path().join("oversized.wav");
     let file = fs::File::create(&oversized).unwrap();
-    file.set_len(32 * 1024 * 1024 + 1).unwrap();
+    file.set_len(64 * 1024 * 1024 + 1).unwrap();
     fs::write(
         &source,
         "game \"Bad\"\nsound TRACK = \"oversized.wav\"\nstart {} update(dt: f32) {} draw {}",
     )
     .unwrap();
     let failure = speck::analyze_path(&source).unwrap_err().to_string();
-    assert!(failure.contains("32 MiB encoded size limit"), "{failure}");
+    assert!(failure.contains("64 MiB encoded size limit"), "{failure}");
 }
 
 #[test]

@@ -2,10 +2,10 @@ use std::{io::Read, path::Path};
 
 use crate::source::SourceMap;
 
-const MAX_WAV_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_SAMPLES: usize = 180 * 48_000;
+const MAX_WAV_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_SAMPLES: usize = 300 * 48_000;
 
-pub(crate) fn load(path: &Path, sources: &mut SourceMap) -> Result<Vec<u8>, String> {
+pub(crate) fn load(path: &Path, sources: &mut SourceMap) -> Result<(Vec<u8>, u16), String> {
     sources.record_dependency(path.to_owned());
     let canonical = path
         .canonicalize()
@@ -21,7 +21,7 @@ pub(crate) fn load(path: &Path, sources: &mut SourceMap) -> Result<Vec<u8>, Stri
     }
     if metadata.len() > MAX_WAV_BYTES {
         return Err(format!(
-            "sound asset `{}` exceeds the 32 MiB encoded size limit",
+            "sound asset `{}` exceeds the 64 MiB encoded size limit",
             path.display()
         ));
     }
@@ -42,7 +42,7 @@ pub(crate) fn load(path: &Path, sources: &mut SourceMap) -> Result<Vec<u8>, Stri
         .map_err(|error| format!("could not read sound asset `{}`: {error}", path.display()))?;
     if bytes.len() as u64 > MAX_WAV_BYTES {
         return Err(format!(
-            "sound asset `{}` exceeds the 32 MiB encoded size limit",
+            "sound asset `{}` exceeds the 64 MiB encoded size limit",
             path.display()
         ));
     }
@@ -56,7 +56,7 @@ fn read_bounded(reader: impl Read) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn validate(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
+fn validate(bytes: &[u8]) -> Result<(Vec<u8>, u16), &'static str> {
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err("expected a RIFF/WAVE file");
     }
@@ -100,15 +100,17 @@ fn validate(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
     if little_u16(bytes, format_start)? != 1 {
         return Err("audio format must be uncompressed PCM (format 1)");
     }
-    if little_u16(bytes, format_start + 2)? != 1 {
-        return Err("PCM must have exactly one channel");
+    let channels = little_u16(bytes, format_start + 2)?;
+    if !matches!(channels, 1 | 2) {
+        return Err("PCM must have one or two channels");
     }
     if little_u32(bytes, format_start + 4)? != 48_000 {
         return Err("PCM sample rate must be 48000 Hz");
     }
-    if little_u32(bytes, format_start + 8)? != 96_000 || little_u16(bytes, format_start + 12)? != 2
+    if little_u32(bytes, format_start + 8)? != 96_000 * u32::from(channels)
+        || little_u16(bytes, format_start + 12)? != 2 * channels
     {
-        return Err("PCM byte rate and block alignment must match mono PCM16");
+        return Err("PCM byte rate and block alignment must match PCM16 channels");
     }
     if little_u16(bytes, format_start + 14)? != 16 {
         return Err("PCM samples must be 16-bit");
@@ -119,13 +121,13 @@ fn validate(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
     if data_len == 0 {
         return Err("PCM data must contain at least one sample");
     }
-    if data_len % 2 != 0 {
-        return Err("PCM data length must be a whole number of 16-bit samples");
+    if !data_len.is_multiple_of(2 * usize::from(channels)) {
+        return Err("PCM data length must be a whole number of PCM16 frames");
     }
-    if data_len / 2 > MAX_SAMPLES {
-        return Err("decoded audio exceeds the 180 second duration limit");
+    if data_len / (2 * usize::from(channels)) > MAX_SAMPLES {
+        return Err("decoded audio exceeds the 300 second duration limit");
     }
-    Ok(bytes[data_start..data_end].to_vec())
+    Ok((bytes[data_start..data_end].to_vec(), channels))
 }
 
 fn little_u16(bytes: &[u8], offset: usize) -> Result<u16, &'static str> {
@@ -180,7 +182,7 @@ mod tests {
     #[test]
     fn validates_the_bounded_pcm_subset_and_extracts_samples() {
         let bytes = wav(&[-32768, 0, 32767]);
-        assert_eq!(validate(&bytes).unwrap(), bytes[44..]);
+        assert_eq!(validate(&bytes).unwrap().0, bytes[44..]);
         let mut wrong_rate = bytes.clone();
         wrong_rate[24..28].copy_from_slice(&44_100u32.to_le_bytes());
         assert_eq!(
@@ -196,11 +198,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_decoded_audio_beyond_three_minutes() {
+    fn rejects_decoded_audio_beyond_five_minutes() {
         let samples = vec![0; MAX_SAMPLES + 1];
         assert_eq!(
             validate(&wav(&samples)),
-            Err("decoded audio exceeds the 180 second duration limit")
+            Err("decoded audio exceeds the 300 second duration limit")
         );
     }
 }

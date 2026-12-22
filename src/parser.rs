@@ -115,6 +115,7 @@ impl Parser {
             (String::new(), self.current().span, Resolution::DEFAULT)
         };
         let mut structs = Vec::new();
+        let mut images = Vec::new();
         let mut sounds = Vec::new();
         let mut constants = Vec::new();
         let mut globals = Vec::new();
@@ -141,6 +142,8 @@ impl Parser {
                 self.parse_import()?;
             } else if self.at(&TokenKind::Struct) {
                 structs.push(self.parse_struct()?);
+            } else if matches!(&self.current().kind,TokenKind::Identifier(n) if n=="image") {
+                images.push(self.parse_image()?);
             } else if self.at_sound_declaration() {
                 sounds.push(self.parse_sound()?);
             } else if self.at(&TokenKind::Const) {
@@ -168,9 +171,59 @@ impl Parser {
             title_span,
             structs,
             sounds,
+            images,
             constants,
             globals,
             functions,
+        })
+    }
+
+    fn parse_image(&mut self) -> Result<crate::ast::ImageAsset, Diagnostic> {
+        let start = self.advance().span;
+        let (name, _) = self.identifier("expected image name")?;
+        let (path, width, height, end) = if self.take(&TokenKind::Equal) {
+            let token = self.advance();
+            let TokenKind::String(path) = token.kind else {
+                return Err(Diagnostic::new("expected a quoted PNG path", token.span));
+            };
+            (Some(path), 0, 0, token.span)
+        } else {
+            self.expect(
+                &TokenKind::LeftParen,
+                "expected `(` or `=` after image name",
+            )?;
+            let size = |p: &mut Self| {
+                let token = p.advance();
+                match token.kind {
+                    TokenKind::Integer(n @ 1..=8192) => Ok(n as u32),
+                    _ => Err(Diagnostic::new(
+                        "image dimensions must be integers from 1 to 8192",
+                        token.span,
+                    )),
+                }
+            };
+            let w = size(self)?;
+            self.expect(&TokenKind::Comma, "expected comma between image dimensions")?;
+            let h = size(self)?;
+            (
+                None,
+                w,
+                h,
+                self.expect(
+                    &TokenKind::RightParen,
+                    "expected `)` after image dimensions",
+                )?
+                .span,
+            )
+        };
+        self.optional_semicolon();
+        Ok(crate::ast::ImageAsset {
+            name,
+            path,
+            width,
+            height,
+            rgba: Vec::new(),
+            span: start.merge(end),
         })
     }
 
@@ -190,6 +243,7 @@ impl Parser {
             name,
             path,
             handle: 0,
+            channels: 1,
             pcm: Vec::new(),
             span: start.merge(end),
         })

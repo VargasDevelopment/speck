@@ -28,6 +28,7 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
                 .structs
                 .iter()
                 .map(|item| (&item.name, item.span))
+                .chain(program.images.iter().map(|item| (&item.name, item.span)))
                 .chain(program.sounds.iter().map(|item| (&item.name, item.span)))
                 .chain(program.constants.iter().map(|item| (&item.name, item.span)))
                 .chain(program.globals.iter().map(|item| (&item.name, item.span)))
@@ -90,6 +91,9 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
             for field in &mut declaration.fields {
                 resolver.ty(&mut field.ty, field.span);
             }
+        }
+        for image in &mut program.images {
+            image.name = namespaces[index].declarations[&image.name].clone();
         }
         for sound in &mut program.sounds {
             sound.name = namespaces[index].declarations[&sound.name].clone();

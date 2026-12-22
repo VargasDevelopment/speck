@@ -237,6 +237,29 @@ fn emit_program(
         output.push_str(&emitter.emit(program.title.len()));
         output.push('\n');
     }
+    let stereo = program.sounds.iter().any(|s| s.channels == 2)
+        || [
+            "play",
+            "channel_play",
+            "channel_stop",
+            "channel_volume",
+            "channel_lowpass",
+            "channel_position",
+            "master_volume",
+        ]
+        .iter()
+        .any(|name| {
+            output
+                .lines()
+                .any(|line| line.contains("call ") && line.contains(&format!("@crumb_{name}(")))
+        });
+    writeln!(
+        output,
+        "@spk_uses_stereo = constant i32 {}",
+        i32::from(stereo)
+    )
+    .unwrap();
+    output.push_str("@spk_shader_count = constant i32 0\n@spk_shaders = constant [0 x ptr] []\n@spk_metal_source = constant [1 x i8] zeroinitializer\n");
     if output.ends_with("\n\n") {
         output.pop();
     }

@@ -175,6 +175,7 @@ pub struct Program {
     pub title: String,
     pub title_span: Span,
     pub structs: Vec<StructDecl>,
+    pub images: Vec<ImageAsset>,
     pub sounds: Vec<SoundAsset>,
     pub constants: Vec<Constant>,
     pub globals: Vec<Global>,
@@ -182,7 +183,18 @@ pub struct Program {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ImageAsset {
+    pub name: String,
+    pub path: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct SoundAsset {
+    pub channels: u16,
     pub name: String,
     pub path: String,
     pub handle: i32,

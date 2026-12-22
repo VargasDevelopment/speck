@@ -134,6 +134,124 @@ pub const FUNCTIONS: &[BuiltinFunction] = &[
         return_type: ReturnType::Void,
         llvm_symbol: "@crumb_request_quit",
     },
+    BuiltinFunction {
+        name: "pad_down",
+        params: &[ValueType::I32],
+        return_type: ReturnType::Value(ValueType::Bool),
+        llvm_symbol: "@crumb_pad_down",
+    },
+    BuiltinFunction {
+        name: "pad_pressed",
+        params: &[ValueType::I32],
+        return_type: ReturnType::Value(ValueType::Bool),
+        llvm_symbol: "@crumb_pad_pressed",
+    },
+    BuiltinFunction {
+        name: "pad_released",
+        params: &[ValueType::I32],
+        return_type: ReturnType::Value(ValueType::Bool),
+        llvm_symbol: "@crumb_pad_released",
+    },
+    BuiltinFunction {
+        name: "pad_connected",
+        params: &[],
+        return_type: ReturnType::Value(ValueType::Bool),
+        llvm_symbol: "@crumb_pad_connected",
+    },
+    BuiltinFunction {
+        name: "pad_axis",
+        params: &[ValueType::I32],
+        return_type: ReturnType::Value(ValueType::F32),
+        llvm_symbol: "@crumb_pad_axis",
+    },
+    BuiltinFunction {
+        name: "rumble",
+        params: &[ValueType::F32, ValueType::F32, ValueType::F32],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_rumble",
+    },
+    BuiltinFunction {
+        name: "play",
+        params: &[
+            ValueType::I32,
+            ValueType::F32,
+            ValueType::F32,
+            ValueType::F32,
+        ],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_play",
+    },
+    BuiltinFunction {
+        name: "channel_play",
+        params: &[
+            ValueType::I32,
+            ValueType::I32,
+            ValueType::F32,
+            ValueType::Bool,
+        ],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_channel_play",
+    },
+    BuiltinFunction {
+        name: "channel_stop",
+        params: &[ValueType::I32, ValueType::F32],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_channel_stop",
+    },
+    BuiltinFunction {
+        name: "channel_volume",
+        params: &[ValueType::I32, ValueType::F32, ValueType::F32],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_channel_volume",
+    },
+    BuiltinFunction {
+        name: "channel_lowpass",
+        params: &[ValueType::I32, ValueType::F32, ValueType::F32],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_channel_lowpass",
+    },
+    BuiltinFunction {
+        name: "channel_position",
+        params: &[ValueType::I32],
+        return_type: ReturnType::Value(ValueType::F32),
+        llvm_symbol: "@crumb_channel_position",
+    },
+    BuiltinFunction {
+        name: "master_volume",
+        params: &[ValueType::F32, ValueType::F32],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_master_volume",
+    },
+];
+
+const ENGINE_CONSTANTS: &[(&str, i32)] = &[
+    ("SCREEN", -1),
+    ("BLEND_NONE", 0),
+    ("BLEND_OVER", 1),
+    ("BLEND_ADD", 2),
+    ("BLEND_MULTIPLY", 3),
+    ("PAD_A", 0),
+    ("PAD_B", 1),
+    ("PAD_X", 2),
+    ("PAD_Y", 3),
+    ("PAD_L1", 4),
+    ("PAD_R1", 5),
+    ("PAD_L2", 6),
+    ("PAD_R2", 7),
+    ("PAD_UP", 8),
+    ("PAD_DOWN", 9),
+    ("PAD_LEFT", 10),
+    ("PAD_RIGHT", 11),
+    ("PAD_START", 12),
+    ("PAD_SELECT", 13),
+    ("PAD_L3", 14),
+    ("PAD_R3", 15),
+    ("PAD_LX", 0),
+    ("PAD_LY", 1),
+    ("PAD_RX", 2),
+    ("PAD_RY", 3),
+    ("PAD_LT", 4),
+    ("PAD_RT", 5),
 ];
 
 /// All predefined values for one game's logical framebuffer.
@@ -146,6 +264,14 @@ pub fn constants(
             name: info.name,
             value: ConstantValue::I32(info.key as i32),
         })
+        .chain(
+            ENGINE_CONSTANTS
+                .iter()
+                .map(|&(name, n)| PredefinedConstant {
+                    name,
+                    value: ConstantValue::I32(n),
+                }),
+        )
         .chain([
             PredefinedConstant {
                 name: "FRAMEBUFFER_WIDTH",
