@@ -2,6 +2,16 @@
 source_filename = "speck"
 
 @spk_game_title = unnamed_addr constant [10 x i8] c"Crumb Bum\00", align 1
+@spk_game_title_len = constant i64 9
+@spk_image_count = constant i32 0
+@spk_images = constant [0 x {i32,i32,ptr}] []
+define i32 @spk_sound_channels(i32 %handle) {
+entry:
+  switch i32 %handle, label %missing [
+  ]
+missing:
+  ret i32 0
+}
 
 declare void @crumb_storage_init(ptr, i64)
 
@@ -12,6 +22,11 @@ entry:
   ret i32 0
 }
 
+declare void @crumb_shade(i32, i32, float, float, float, float, i32, ptr)
+declare void @crumb_sample(i32, float, float, ptr)
+declare void @crumb_sample_repeat(i32, float, float, ptr)
+declare void @crumb_texel(i32, i32, i32, ptr)
+declare void @crumb_image_size(i32, ptr)
 declare i32 @crumb_load_i32(i32, i32)
 declare i1 @crumb_save_i32(i32, i32)
 declare void @crumb_tone(float, float, float)
@@ -22,8 +37,6 @@ declare void @crumb_sound_resume()
 declare void @crumb_sound_stop()
 declare float @crumb_sound_position()
 declare void @crumb_sound_seek(float)
-declare float @crumb_sin(float)
-declare float @crumb_sqrt(float)
 declare void @crumb_print_i32(i32)
 declare void @crumb_debug_frame(i32, float)
 declare void @crumb_clear_rgb(i32, i32, i32)
@@ -34,6 +47,36 @@ declare i1 @crumb_key_down(i32)
 declare i1 @crumb_key_pressed(i32)
 declare i1 @crumb_key_released(i32)
 declare void @crumb_request_quit()
+declare i1 @crumb_pad_down(i32)
+declare i1 @crumb_pad_pressed(i32)
+declare i1 @crumb_pad_released(i32)
+declare i1 @crumb_pad_connected()
+declare float @crumb_pad_axis(i32)
+declare void @crumb_rumble(float, float, float)
+declare void @crumb_play(i32, float, float, float)
+declare void @crumb_channel_play(i32, i32, float, i1)
+declare void @crumb_channel_stop(i32, float)
+declare void @crumb_channel_volume(i32, float, float)
+declare void @crumb_channel_lowpass(i32, float, float)
+declare float @crumb_channel_position(i32)
+declare void @crumb_master_volume(float, float)
+declare float @llvm.fabs.f32(float)
+declare float @llvm.floor.f32(float)
+declare float @llvm.ceil.f32(float)
+declare float @llvm.sin.f32(float)
+declare float @llvm.cos.f32(float)
+declare float @llvm.exp.f32(float)
+declare float @llvm.exp2.f32(float)
+declare float @llvm.log.f32(float)
+declare float @llvm.sqrt.f32(float)
+declare float @llvm.minnum.f32(float, float)
+declare float @llvm.maxnum.f32(float, float)
+declare float @llvm.pow.f32(float, float)
+declare float @tanf(float)
+declare float @atan2f(float, float)
+declare i32 @llvm.abs.i32(i32, i1)
+declare i32 @llvm.smin.i32(i32, i32)
+declare i32 @llvm.smax.i32(i32, i32)
 declare void @crumb_bounds_fail(i32, i32)
 declare void @crumb_division_fail(i32, i32)
 declare void @crumb_remainder_fail(i32, i32)
@@ -129,3 +172,9 @@ entry:
   call void @crumb_debug_frame(i32 %t0, float %t1)
   ret void
 }
+
+@spk_uses_stereo = constant i32 0
+%spk_shader = type {ptr, ptr, ptr, i32, i32, i32, ptr}
+@spk_shader_count = constant i32 0
+@spk_shaders = constant [0 x %spk_shader] []
+@spk_metal_source = constant [1 x i8] c"\00"
