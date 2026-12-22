@@ -187,3 +187,29 @@ fn source_only_analysis_rejects_resource_declarations_without_general_strings() 
             .is_err()
     );
 }
+
+#[test]
+fn stereo_lookup_counts_frames_and_new_calls_select_stereo() {
+    let work = support::workspace();
+    let mut bytes = wav(&[1, -1, 2, -2]);
+    bytes[22..24].copy_from_slice(&2u16.to_le_bytes());
+    bytes[28..32].copy_from_slice(&192000u32.to_le_bytes());
+    bytes[32..34].copy_from_slice(&4u16.to_le_bytes());
+    fs::write(work.path().join("two.wav"), bytes).unwrap();
+    let path = work.path().join("stereo.spk");
+    fs::write(
+        &path,
+        r#"game "Stereo" sound S="two.wav" start{}update(dt:f32){}draw{}"#,
+    )
+    .unwrap();
+    let prog = speck::analyze_path(&path).unwrap();
+    assert_eq!(prog.ast().sounds[0].channels, 2);
+    let ir = speck::codegen::llvm::emit(&prog);
+    assert!(ir.contains("store i32 2, ptr %sample_count"));
+    assert!(ir.contains("@spk_uses_stereo = constant i32 1"));
+    let ir = speck::compile_to_llvm(
+        r#"game "Calls" start {channel_play(0,1,1.0,true)} update(dt:f32){}draw{}"#,
+    )
+    .unwrap();
+    assert!(ir.contains("@spk_uses_stereo = constant i32 1"));
+}

@@ -56,3 +56,20 @@ update(dt: f32) {} draw {}"#,
     let output = support::run(Command::new(exe).current_dir(work.path()));
     assert_eq!(output.stdout, b"4\n");
 }
+
+#[test]
+fn rejects_invalid_components_shapes_and_loop_exits() {
+    for body in [
+        "break",
+        "continue",
+        "let a:vec2=vec2(0.0) a.xy=vec2(1.0)",
+        "vec2(1.0).z",
+        "vec3(vec2(1.0))",
+        "vec4(1)",
+        "vec2(0.0)==vec2(0.0)",
+        "vec2(0.0)+vec3(0.0)",
+    ] {
+        let src = format!("game \"Invalid\" start{{{body}}}update(dt:f32){{}}draw{{}}");
+        assert!(speck::analyze(&src).is_err(), "accepted {body}");
+    }
+}
