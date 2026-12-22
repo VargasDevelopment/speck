@@ -12,7 +12,8 @@
 
 static AudioQueueOutputCallback callback;
 static AudioQueueBuffer buffers[3];
-static int16_t pcm[3][256];
+int32_t spk_uses_stereo;
+static int16_t pcm[3][512];
 static unsigned int allocated;
 static unsigned int enqueued;
 static unsigned int disposals;
@@ -27,18 +28,17 @@ int spk_sound_lookup(int handle, const int16_t **data, unsigned int *sample_coun
     return 0;
 }
 
-static OSStatus step(void) {
-    return ++operation == fail_at ? -1 : noErr;
-}
+static OSStatus step(void) { return ++operation == fail_at ? -1 : noErr; }
 
-OSStatus test_new_output(const AudioStreamBasicDescription *format,
-                        AudioQueueOutputCallback output, void *context,
-                        CFRunLoopRef loop, CFStringRef mode, UInt32 flags,
-                        AudioQueueRef *queue) {
+OSStatus test_new_output(const AudioStreamBasicDescription *format, AudioQueueOutputCallback output,
+                         void *context, CFRunLoopRef loop, CFStringRef mode, UInt32 flags,
+                         AudioQueueRef *queue) {
     assert(!live && context == NULL && loop == NULL && mode == NULL && flags == 0);
-    assert(format->mSampleRate == 48000 && format->mChannelsPerFrame == 1);
-    assert(format->mBitsPerChannel == 16 && format->mBytesPerFrame == 2);
-    if (step() != noErr) return -1;
+    assert(format->mSampleRate == 48000 && format->mChannelsPerFrame == 1u + spk_uses_stereo);
+    assert(format->mBitsPerChannel == 16 &&
+           format->mBytesPerFrame == 2u * format->mChannelsPerFrame);
+    if (step() != noErr)
+        return -1;
     callback = output;
     allocated = enqueued = 0;
     live = 1;
@@ -47,20 +47,25 @@ OSStatus test_new_output(const AudioStreamBasicDescription *format,
 }
 
 OSStatus test_allocate(AudioQueueRef queue, UInt32 size, AudioQueueBufferRef *buffer) {
-    assert(live && queue != NULL && allocated < 3 && size == sizeof pcm[0]);
-    if (step() != noErr) return -1;
+    assert(live && queue != NULL && allocated < 3 &&
+           size == 256 * sizeof(int16_t) * crumb_audio_channels());
+    if (step() != noErr)
+        return -1;
     /* mAudioData and mAudioDataBytesCapacity are const SDK members. */
-    const AudioQueueBuffer initial = {.mAudioDataBytesCapacity = sizeof pcm[0], .mAudioData = pcm[allocated]};
+    const AudioQueueBuffer initial = {.mAudioDataBytesCapacity =
+                                          256 * sizeof(int16_t) * crumb_audio_channels(),
+                                      .mAudioData = pcm[allocated]};
     memcpy(&buffers[allocated], &initial, sizeof initial);
     *buffer = &buffers[allocated++];
     return noErr;
 }
 
-OSStatus test_enqueue(AudioQueueRef queue, AudioQueueBufferRef buffer,
-                      UInt32 count, const AudioStreamPacketDescription *descriptions) {
+OSStatus test_enqueue(AudioQueueRef queue, AudioQueueBufferRef buffer, UInt32 count,
+                      const AudioStreamPacketDescription *descriptions) {
     assert(live && queue != NULL && count == 0 && descriptions == NULL);
-    assert(buffer->mAudioDataByteSize == sizeof pcm[0]);
-    if (step() != noErr) return -1;
+    assert(buffer->mAudioDataByteSize == 256 * sizeof(int16_t) * crumb_audio_channels());
+    if (step() != noErr)
+        return -1;
     ++enqueued;
     return noErr;
 }
@@ -74,7 +79,8 @@ OSStatus test_dispose(AudioQueueRef queue, Boolean immediate) {
     const unsigned int previous_enqueues = enqueued;
     assert(live && queue != NULL && immediate);
     /* A callback already arriving during disposal must not render or enqueue. */
-    if (allocated != 0) callback(NULL, queue, &buffers[0]);
+    if (allocated != 0)
+        callback(NULL, queue, &buffers[0]);
     assert(previous_enqueues == enqueued);
     live = 0;
     ++disposals;
@@ -92,7 +98,8 @@ int main(void) {
         crumb_tone(880.0f, 0.1f, 1.0f);
         int16_t silence[256];
         crumb_audio_render(silence, 256);
-        for (int i = 0; i < 256; ++i) assert(silence[i] == 0);
+        for (int i = 0; i < 256; ++i)
+            assert(silence[i] == 0);
         crumb_audio_shutdown();
         assert(disposals == previous_disposals + (fail_at != 1));
     }
@@ -107,9 +114,17 @@ int main(void) {
     fail_at = operation + 1;
     callback(NULL, output_queue, &buffers[0]);
     crumb_audio_render(pcm[0], 256);
-    for (int i = 0; i < 256; ++i) assert(pcm[0][i] == 0);
+    for (int i = 0; i < 256; ++i)
+        assert(pcm[0][i] == 0);
     crumb_audio_shutdown();
     assert(!live);
+    spk_uses_stereo = 1;
+    fail_at = 0;
+    crumb_audio_init();
+    assert(live);
+    crumb_tone(880, 0.1f, 1);
+    callback(NULL, output_queue, &buffers[0]);
+    assert(pcm[0][500] && pcm[0][500] == pcm[0][501]);
     crumb_audio_shutdown();
     return 0;
 }

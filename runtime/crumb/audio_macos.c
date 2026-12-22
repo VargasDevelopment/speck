@@ -1,11 +1,11 @@
-#include "crumb_internal.h"
 #include "audio_internal.h"
+#include "crumb_internal.h"
 
 #include <AudioToolbox/AudioQueue.h>
 #include <stdatomic.h>
 #include <stdio.h>
 
-enum { OUTPUT_BUFFERS = 3, BUFFER_SAMPLES = 256 };
+enum { OUTPUT_BUFFERS = 3, BUFFER_FRAMES = 256 };
 static AudioQueueRef output_queue;
 static atomic_int stopping;
 
@@ -14,8 +14,8 @@ static void output_callback(void *context, AudioQueueRef queue, AudioQueueBuffer
     if (atomic_load_explicit(&stopping, memory_order_acquire)) {
         return;
     }
-    crumb_audio_render(buffer->mAudioData, BUFFER_SAMPLES);
-    buffer->mAudioDataByteSize = BUFFER_SAMPLES * sizeof(int16_t);
+    crumb_audio_render(buffer->mAudioData, BUFFER_FRAMES);
+    buffer->mAudioDataByteSize = BUFFER_FRAMES * sizeof(int16_t) * crumb_audio_channels();
     if (AudioQueueEnqueueBuffer(queue, buffer, 0, NULL) != noErr) {
         /* The real-time callback does no logging or device teardown. */
         crumb_audio_enable(0);
@@ -38,25 +38,27 @@ void crumb_audio_init(void) {
         .mSampleRate = CRUMB_AUDIO_SAMPLE_RATE,
         .mFormatID = kAudioFormatLinearPCM,
         .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
-        .mBytesPerPacket = sizeof(int16_t),
+        .mBytesPerPacket = sizeof(int16_t) * crumb_audio_channels(),
         .mFramesPerPacket = 1,
-        .mBytesPerFrame = sizeof(int16_t),
-        .mChannelsPerFrame = 1,
-        .mBitsPerChannel = 16
-    };
+        .mBytesPerFrame = sizeof(int16_t) * crumb_audio_channels(),
+        .mChannelsPerFrame = crumb_audio_channels(),
+        .mBitsPerChannel = 16};
 
     crumb_audio_shutdown();
     atomic_store_explicit(&stopping, 0, memory_order_release);
-    if (AudioQueueNewOutput(&format, output_callback, NULL, NULL, NULL, 0, &output_queue) != noErr) {
+    if (AudioQueueNewOutput(&format, output_callback, NULL, NULL, NULL, 0, &output_queue) !=
+        noErr) {
         goto failed;
     }
     for (unsigned int i = 0; i < OUTPUT_BUFFERS; ++i) {
         AudioQueueBufferRef buffer;
-        if (AudioQueueAllocateBuffer(output_queue, BUFFER_SAMPLES * sizeof(int16_t), &buffer) != noErr) {
+        if (AudioQueueAllocateBuffer(output_queue,
+                                     BUFFER_FRAMES * sizeof(int16_t) * crumb_audio_channels(),
+                                     &buffer) != noErr) {
             goto failed;
         }
-        crumb_audio_render(buffer->mAudioData, BUFFER_SAMPLES);
-        buffer->mAudioDataByteSize = BUFFER_SAMPLES * sizeof(int16_t);
+        crumb_audio_render(buffer->mAudioData, BUFFER_FRAMES);
+        buffer->mAudioDataByteSize = BUFFER_FRAMES * sizeof(int16_t) * crumb_audio_channels();
         if (AudioQueueEnqueueBuffer(output_queue, buffer, 0, NULL) != noErr) {
             goto failed;
         }
