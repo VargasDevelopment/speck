@@ -13,6 +13,10 @@ const FILES: &[(&str, &[u8])] = &[
     ),
     ("gfx_cpu.c", include_bytes!("../runtime/crumb/gfx_cpu.c")),
     (
+        "gfx_metal.m",
+        include_bytes!("../runtime/crumb/gfx_metal.m"),
+    ),
+    (
         "audio_mix.h",
         include_bytes!("../runtime/crumb/audio_mix.h"),
     ),

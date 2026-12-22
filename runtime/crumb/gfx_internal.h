@@ -17,6 +17,8 @@ void crumb_capture(const struct crumb_shader_desc *shader, void *dest);
 
 #ifdef CRUMB_METAL
 extern bool crumb_gpu;
+void crumb_cpu_fallback(struct crumb_draw job);
+void crumb_metal_transfer(int image, void *bytes, bool upload);
 int crumb_metal_init(void);
 void crumb_metal_draw(struct crumb_draw draw);
 void crumb_metal_read(unsigned char *rgb);

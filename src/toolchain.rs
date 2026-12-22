@@ -311,74 +311,53 @@ impl Presenter {
     }
 }
 
-pub enum BuildInput<'a> {
-    Size(Resolution),
-    Program(&'a crate::CheckedProgram),
-}
-impl From<Resolution> for BuildInput<'_> {
-    fn from(value: Resolution) -> Self {
-        Self::Size(value)
-    }
-}
-impl<'a> From<&'a crate::CheckedProgram> for BuildInput<'a> {
-    fn from(value: &'a crate::CheckedProgram) -> Self {
-        Self::Program(value)
-    }
-}
-
-pub fn build<'a>(
+pub fn build(
     source_path: &Path,
     llvm_ir: &str,
     environment: &BuildEnvironment,
-    program: impl Into<BuildInput<'a>>,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
-    build_with_presenter(
-        source_path,
-        llvm_ir,
-        environment,
-        Presenter::Ppm,
-        program.into(),
-    )
+    build_with_presenter(source_path, llvm_ir, environment, Presenter::Ppm, program)
 }
 
-pub(crate) fn build_for_replay<'a>(
+pub(crate) fn build_for_replay(
     source_path: &Path,
     llvm_ir: &str,
     environment: &BuildEnvironment,
-    program: impl Into<BuildInput<'a>>,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
     build_with_presenter(
         source_path,
         llvm_ir,
         environment,
         Presenter::Replay,
-        program.into(),
+        program,
     )
 }
 
-pub fn build_for_development<'a>(
+pub fn build_for_development(
     source_path: &Path,
     llvm_ir: &str,
     environment: &BuildEnvironment,
-    program: impl Into<BuildInput<'a>>,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
     build_with_presenter(
         source_path,
         llvm_ir,
         environment,
         Presenter::DevelopmentStream,
-        program.into(),
+        program,
     )
 }
 
-pub fn build_for_native<'a>(
+pub fn build_for_native(
     source_path: &Path,
     llvm_ir: &str,
     environment: &BuildEnvironment,
-    program: impl Into<BuildInput<'a>>,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
     let presenter = Presenter::native_for_target(environment.target())?;
-    build_with_presenter(source_path, llvm_ir, environment, presenter, program.into())
+    build_with_presenter(source_path, llvm_ir, environment, presenter, program)
 }
 
 fn build_with_presenter(
@@ -386,7 +365,7 @@ fn build_with_presenter(
     llvm_ir: &str,
     environment: &BuildEnvironment,
     presenter: Presenter,
-    input: BuildInput<'_>,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
     let artifact_name = artifact_name(source_path)?;
     let output_name = format!("{artifact_name}{}", presenter.output_suffix());
@@ -408,16 +387,11 @@ fn build_with_presenter(
 
     let llvm_validation =
         validate_and_compile_ir(environment, &llvm_path, &bitcode_path, &object_path)?;
-    let resolution = match input {
-        BuildInput::Size(size) => size,
-        BuildInput::Program(program) => program.ast().resolution,
-    };
+    let resolution = program.ast().resolution;
     let features = Features::detect(environment.target, presenter, llvm_ir);
     let mut crumb_objects =
         compile_runtime(environment, &build_dir, presenter, resolution, features)?;
-    if let BuildInput::Program(program) = input
-        && let Some(object) = compile_assets(environment, &build_dir, &output_name, program)?
-    {
+    if let Some(object) = compile_assets(environment, &build_dir, &output_name, program)? {
         crumb_objects.push(object);
     }
     link_executable(

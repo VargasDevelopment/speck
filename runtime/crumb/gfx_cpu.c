@@ -178,6 +178,8 @@ void crumb_capture(const struct crumb_shader_desc *shader, void *dest) {
     }
 }
 
+static void cpu_draw(struct crumb_draw job);
+
 static void submit(struct crumb_draw job) {
     if (job.left >= job.right || job.top >= job.bottom)
         return;
@@ -187,6 +189,10 @@ static void submit(struct crumb_draw job) {
         return;
     }
 #endif
+    cpu_draw(job);
+}
+
+static void cpu_draw(struct crumb_draw job) {
     draw = job;
     if (job.shader != CRUMB_SOLID)
         crumb_capture(spk_shaders + job.shader, globals);
@@ -251,6 +257,8 @@ void crumb_gfx_read(unsigned char *rgb) {
         memcpy(rgb + i * 3, screen[i], 3);
 }
 
+static int cpu_init(void);
+
 int crumb_gfx_init(void) {
     if (spk_image_count > CRUMB_TEXTURES)
         return 1;
@@ -260,6 +268,10 @@ int crumb_gfx_init(void) {
     if (crumb_gpu)
         return crumb_metal_init();
 #endif
+    return cpu_init();
+}
+
+static int cpu_init(void) {
     size_t largest = 1, capture_size = 16;
     for (int i = 0; i < spk_image_count; i++) {
         if (spk_images[i].rgba)
@@ -290,6 +302,21 @@ fail:
     return 1;
 }
 
+#ifdef CRUMB_METAL
+// Pixel-dependent handles require executing the shader before deciding whether
+// its writes are valid. Only synchronize textures for these exceptional draws.
+void crumb_cpu_fallback(struct crumb_draw job) {
+    if (!scratch && cpu_init())
+        abort();
+    for (int i = 0; i < spk_image_count; i++)
+        if (targets[i])
+            crumb_metal_transfer(i, targets[i], false);
+    cpu_draw(job);
+    if (!atomic_load(&feedback))
+        crumb_metal_transfer(job.target, targets[job.target], true);
+}
+#endif
+
 void crumb_gfx_end_frame(void) {
 #ifdef CRUMB_METAL
     if (crumb_gpu)
@@ -301,7 +328,6 @@ void crumb_gfx_shutdown(void) {
 #ifdef CRUMB_METAL
     if (crumb_gpu) {
         crumb_metal_shutdown();
-        return;
     }
 #endif
     pthread_mutex_lock(&lock);
@@ -312,6 +338,8 @@ void crumb_gfx_shutdown(void) {
         pthread_join(workers[--worker_count], NULL);
     free(scratch);
     free(globals);
+    scratch = NULL;
+    globals = NULL;
     for (int i = 0; i < spk_image_count; i++) {
         free(targets[i]);
         targets[i] = NULL;
