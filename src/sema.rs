@@ -183,6 +183,14 @@ pub(crate) fn analyze(program: &mut Program) -> Result<shaders::Analysis, Vec<Di
         .collect::<HashSet<_>>();
 
     let mut functions = builtins();
+    // Older games already use play for gameplay and music helpers.
+    if program
+        .functions
+        .iter()
+        .any(|f| f.kind == FunctionKind::Named && f.name == "play")
+    {
+        functions.remove("play");
+    }
     let mut entry_counts: HashMap<FunctionKind, usize> = HashMap::new();
     for function in &program.functions {
         if matches!(function.kind, FunctionKind::Named | FunctionKind::Shader) {

@@ -421,6 +421,14 @@ impl Writer<'_> {
                     .collect::<Vec<_>>()
                     .join(",");
                 match name.as_str() {
+                    "length" if shape.is_none() => format!("abs({values})"),
+                    "normalize" if shape.is_none() => format!("sign({values})"),
+                    "distance" if shape.is_none() => {
+                        format!("abs({} - {})", expr(&args[0]), expr(&args[1]))
+                    }
+                    "dot" if shape.is_none() => {
+                        format!("({} * {})", expr(&args[0]), expr(&args[1]))
+                    }
                     "mod" | "normalize" => format!("spk_{name}({values})"),
                     "abs" if types[&e.span] == ValueType::I32 => format!("int(abs({values}))"),
                     _ => format!("metal::{name}({values})"),

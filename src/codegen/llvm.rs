@@ -373,7 +373,7 @@ impl<'a> FunctionEmitter<'a> {
         if let Some(prologue) = self.shader {
             let comma = if params.is_empty() { "" } else { ", " };
             self.lines.push(format!(
-                "define internal {ret} {}(ptr %globals{comma}{params}) alwaysinline {{",
+                "define internal {ret} {}(ptr %globals, ptr %out{comma}{params}) alwaysinline {{",
                 self.functions[&self.function.name].symbol
             ));
             self.lines.push("entry:".into());
@@ -1001,9 +1001,9 @@ impl<'a> FunctionEmitter<'a> {
                     .join(", ");
                 if self.shader.is_some() {
                     args = if args.is_empty() {
-                        "ptr %globals".into()
+                        "ptr %globals, ptr %out".into()
                     } else {
-                        format!("ptr %globals, {args}")
+                        format!("ptr %globals, ptr %out, {args}")
                     };
                 }
                 if signature.return_type == ReturnType::Void {

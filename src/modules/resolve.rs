@@ -51,7 +51,13 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
                         span,
                     ));
                 }
-                if is_builtin(name) {
+                if is_builtin(name)
+                    && !(name == "play"
+                        && program
+                            .functions
+                            .iter()
+                            .any(|f| f.name == *name && f.kind == FunctionKind::Named))
+                {
                     diagnostics.push(Diagnostic::new(
                         format!("declaration `{name}` conflicts with a predefined name"),
                         span,
@@ -140,7 +146,7 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
 }
 
 fn qualify(module: &str, name: &str) -> String {
-    if module.is_empty() && builtins::math_arity(name).is_some() {
+    if module.is_empty() && (builtins::math_arity(name).is_some() || name == "play") {
         format!("::{}", name)
     } else if module.is_empty() {
         name.to_owned()

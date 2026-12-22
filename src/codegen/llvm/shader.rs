@@ -119,7 +119,7 @@ pub(super) fn emit(
             output.push_str(&e.emit(0));
         }
         writeln!(output,"define internal void @native{id}(ptr %params, ptr %globals, float %x, float %y, ptr %out) {{\n  %px = insertelement <2 x float> poison, float %x, i32 0\n  %p = insertelement <2 x float> %px, float %y, i32 1").unwrap();
-        let mut args = String::from("ptr %globals, <2 x float> %p");
+        let mut args = String::from("ptr %globals, ptr %out, <2 x float> %p");
         for (i, (param, offset)) in f.params.iter().skip(1).zip(&params.offsets).enumerate() {
             let ty = llvm_value_type(&param.ty);
             writeln!(output,"  %a{i} = getelementptr i8, ptr %params, i64 {offset}\n  %v{i} = load {ty}, ptr %a{i}").unwrap();
@@ -189,7 +189,13 @@ impl FunctionEmitter<'_> {
     pub(super) fn image_call(&mut self, name: &str, args: &[Expr]) -> Value {
         let image = self.expression(&args[0]).repr;
         let n = if name == "image_size" { 2 } else { 4 };
-        let out = self.entry_alloca(&format!("<{n} x float>"));
+        // A fragment owns its output until return. Load the sampled value
+        // into SSA before any later call can reuse the same four floats.
+        let out = if self.shader.is_some() {
+            "%out".into()
+        } else {
+            self.entry_alloca(&format!("<{n} x float>"))
+        };
         let mut params = format!("i32 {image}");
         if name == "texel" {
             for arg in &args[1..] {
@@ -205,7 +211,7 @@ impl FunctionEmitter<'_> {
         self.instruction(format!("call void @crumb_{name}({params}, ptr {out})"));
         Value {
             ty: ValueType::Vector(n).into(),
-            repr: self.result(format!("load <{n} x float>, ptr {out}")),
+            repr: self.result(format!("load <{n} x float>, ptr {out}, align 4")),
         }
     }
     pub(super) fn draw_shader(&mut self, id: usize, args: &[Expr]) -> Value {

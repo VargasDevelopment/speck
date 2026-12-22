@@ -114,16 +114,17 @@ pub(super) fn analyze(p: &Program, facts: Vec<Facts>, errors: &mut Vec<Diagnosti
     let mut shader_code = HashSet::new();
     for (root, f) in p.functions.iter().enumerate() {
         out.stereo |= facts[root].calls.iter().any(|(n, ..)| {
-            matches!(
-                n.as_str(),
-                "play"
-                    | "channel_play"
-                    | "channel_stop"
-                    | "channel_volume"
-                    | "channel_lowpass"
-                    | "channel_position"
-                    | "master_volume"
-            )
+            !indices.contains_key(n.as_str())
+                && matches!(
+                    n.as_str(),
+                    "play"
+                        | "channel_play"
+                        | "channel_stop"
+                        | "channel_volume"
+                        | "channel_lowpass"
+                        | "channel_position"
+                        | "master_volume"
+                )
         });
         if f.kind != FunctionKind::Shader {
             if f.kind != FunctionKind::Named {
@@ -213,6 +214,7 @@ pub(super) fn analyze(p: &Program, facts: Vec<Facts>, errors: &mut Vec<Diagnosti
             .collect();
         out.shaders.push(shader);
     }
+    pending.extend((0..facts.len()).filter(|i| !shader_code.contains(i)));
     while let Some(i) = pending.pop() {
         if !out.ordinary.insert(i) {
             continue;
