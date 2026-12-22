@@ -34,6 +34,7 @@ static uint8_t screen[CRUMB_FRAMEBUFFER_WIDTH * CRUMB_FRAMEBUFFER_HEIGHT][4];
 static void *globals;
 static struct crumb_draw draw;
 static atomic_bool feedback;
+static bool screen_dirty;
 
 static bool readable(int image) {
     if (image < 0 || image >= spk_image_count)
@@ -183,6 +184,8 @@ static void cpu_draw(struct crumb_draw job);
 static void submit(struct crumb_draw job) {
     if (job.left >= job.right || job.top >= job.bottom)
         return;
+    if (job.target == CRUMB_SCREEN)
+        screen_dirty = true;
 #ifdef CRUMB_METAL
     if (crumb_gpu) {
         crumb_metal_draw(job);
@@ -247,6 +250,10 @@ void crumb_gfx_rect(int x, int y, int w, int h, int r, int g, int b, int a) {
 }
 
 void crumb_gfx_read(unsigned char *rgb) {
+    // All consumers share framebuffer.c's RGB snapshot until the next screen draw.
+    if (!screen_dirty)
+        return;
+    screen_dirty = false;
 #ifdef CRUMB_METAL
     if (crumb_gpu) {
         crumb_metal_read(rgb);

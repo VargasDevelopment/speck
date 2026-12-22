@@ -191,9 +191,10 @@ impl Tape {
         }
         for (frame, name) in &self.shots {
             let raw = frame_dir.join(format!("{frame}.rgb"));
+            // quit() can end the replay before the requested frame.
             if !raw.try_exists().map_err(|e| e.to_string())? {
                 continue;
-            } // quit() before this shot
+            }
             let output = build_dir.join("shots");
             let temp = frame_dir.join("shot.png");
             fs::create_dir_all(&output)

@@ -106,3 +106,36 @@ draw { clear_rgb(n,0,0) }
     reader.next_frame(&mut pixel).unwrap();
     assert_eq!(pixel, [2, 0, 0]);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn extended_gamepad_maps_axes_buttons_and_disconnects() {
+    let dir = support::workspace();
+    let exe = dir.path().join("pad");
+    let compile = support::run(
+        support::environment()
+            .clang_command()
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-Iruntime/crumb",
+                "-DCRUMB_PADS",
+                "-fobjc-arc",
+                "tests/crumb_pad.m",
+                "runtime/crumb/input.c",
+                "-framework",
+                "Foundation",
+                "-framework",
+                "GameController",
+                "-framework",
+                "CoreHaptics",
+                "-o",
+            ])
+            .arg(&exe),
+    );
+    support::assert_success("compile pad fixture", &compile);
+    support::assert_success("sample virtual pad", &support::run(&mut Command::new(exe)));
+}

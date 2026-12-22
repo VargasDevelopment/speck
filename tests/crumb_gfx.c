@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "crumb.h"
 #include "gfx_internal.h"
 #include <assert.h>
@@ -106,7 +107,13 @@ static void test(void) {
 
 static void benchmark(void) {
     const int w = CRUMB_FRAMEBUFFER_WIDTH, h = CRUMB_FRAMEBUFFER_HEIGHT;
-    int count = 180;
+    int count = 12;
+#ifdef CRUMB_METAL
+    if (crumb_gpu)
+        count = 180;
+#endif
+    struct timespec cpu_start, cpu_end;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_start);
     struct timespec start, end;
     clock_gettime(CLOCK_MONOTONIC, &start);
     for (int f = 0; f < count; f++) {
@@ -120,6 +127,10 @@ static void benchmark(void) {
         crumb_gfx_end_frame();
     }
     clock_gettime(CLOCK_MONOTONIC, &end);
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_end);
+    printf("Main thread CPU time %.3f ms/frame\n", ((cpu_end.tv_sec - cpu_start.tv_sec) * 1000 +
+                                                    (cpu_end.tv_nsec - cpu_start.tv_nsec) * 1e-6) /
+                                                       count);
     printf("Submit wall time %.3f ms/frame\n",
            ((end.tv_sec - start.tv_sec) * 1000 + (end.tv_nsec - start.tv_nsec) * 1e-6) / count);
 }
@@ -132,4 +143,5 @@ int main(int argc, char **argv) {
     else
         benchmark();
     crumb_gfx_shutdown();
+    return 0;
 }

@@ -16,17 +16,14 @@ static void disconnect(void) {
     controller = nil;
 }
 
-void crumb_poll_pad(bool active) {
-    NSArray *pads = GCController.controllers;
-    if (!active || !controller || ![pads containsObject:controller]) {
+static void sample_controllers(NSArray<GCController *> *pads) {
+    if (!controller || ![pads containsObject:controller]) {
         if (controller)
             disconnect();
-        if (active) {
-            for (GCController *pad in pads) {
-                if (pad.extendedGamepad) {
-                    controller = pad;
-                    break;
-                }
+        for (GCController *pad in pads) {
+            if (pad.extendedGamepad) {
+                controller = pad;
+                break;
             }
         }
     }
@@ -59,6 +56,10 @@ void crumb_poll_pad(bool active) {
                     p.rightThumbstick.xAxis.value, -p.rightThumbstick.yAxis.value,
                     p.leftTrigger.value,           p.rightTrigger.value};
     crumb_input_pad(true, buttons, axes);
+}
+
+void crumb_poll_pad(bool active) {
+    sample_controllers(active ? GCController.controllers : nil);
 }
 
 void crumb_rumble(float low, float high, float seconds) {
