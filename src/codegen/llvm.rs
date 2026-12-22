@@ -1,3 +1,4 @@
+mod math;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -160,6 +161,7 @@ fn emit_program(
         )
         .expect("writing to a string cannot fail");
     }
+    math::declarations(&mut output);
     output.push_str(&diagnostics.declarations());
     output.push_str("declare void @crumb_bounds_fail(i32, i32)\n");
     output.push_str("declare void @crumb_division_fail(i32, i32)\n");
@@ -706,6 +708,17 @@ impl<'a> FunctionEmitter<'a> {
             }
             ExprKind::Field { base, name, .. } => {
                 let base = self.lvalue(base)?;
+                if let ValueType::Vector(n) = base.ty {
+                    let i = crate::ast::swizzle(n, name)?[0];
+                    let pointer = self.result(format!(
+                        "getelementptr inbounds float, ptr {}, i32 {i}",
+                        base.pointer
+                    ));
+                    return Some(Variable {
+                        ty: ValueType::F32,
+                        pointer,
+                    });
+                }
                 let ValueType::Struct(struct_name) = &base.ty else {
                     return None;
                 };
@@ -835,19 +848,10 @@ impl<'a> FunctionEmitter<'a> {
                 }
             }
             ExprKind::Field { base, name, .. } => {
-                if let Some(variable) = self.lvalue(expression) {
-                    let temp = self.temp();
-                    self.instruction(format!(
-                        "{temp} = load {}, ptr {}",
-                        llvm_value_type(&variable.ty),
-                        variable.pointer
-                    ));
-                    return Value {
-                        ty: variable.ty.into(),
-                        repr: temp,
-                    };
-                }
                 let base = self.expression(base);
+                if let ValueType::Vector(n) = base.value_type() {
+                    return self.swizzle(n, &base.repr, name);
+                }
                 let ValueType::Struct(struct_name) = base.value_type() else {
                     unreachable!("semantic checking guarantees struct field bases");
                 };
@@ -889,6 +893,9 @@ impl<'a> FunctionEmitter<'a> {
                     (UnaryOp::Negate, ValueType::I32) => {
                         format!("{temp} = sub i32 0, {}", operand.repr)
                     }
+                    (UnaryOp::Negate, ValueType::Vector(n)) => {
+                        format!("{temp} = fneg <{n} x float> {}", operand.repr)
+                    }
                     (UnaryOp::Negate, ValueType::F32) => {
                         format!("{temp} = fneg float {}", operand.repr)
                     }
@@ -911,6 +918,9 @@ impl<'a> FunctionEmitter<'a> {
                     let right = self.expression(right);
                     self.binary(left, *op, right, expression.span)
                 }
+            }
+            ExprKind::Call { name, args } if !self.functions.contains_key(name) => {
+                self.math(name, args)
             }
             ExprKind::Call { name, args } => {
                 let signature = self
@@ -946,6 +956,10 @@ impl<'a> FunctionEmitter<'a> {
                     }
                 }
             }
+            ExprKind::Conversion {
+                target: ValueType::Vector(n),
+                args,
+            } => self.construct(*n, args),
             ExprKind::Conversion { target, args } => {
                 let source = self.expression(&args[0]);
                 let source_type = source.value_type();
@@ -963,6 +977,31 @@ impl<'a> FunctionEmitter<'a> {
                     _ => unreachable!("semantic checking guarantees numeric conversions"),
                 }
             }
+        }
+    }
+
+    fn swizzle(&mut self, n: usize, base: &str, name: &str) -> Value {
+        let lanes = crate::ast::swizzle(n, name).unwrap();
+        if lanes.len() == 1 {
+            return Value {
+                ty: ValueType::F32.into(),
+                repr: self.result(format!(
+                    "extractelement <{n} x float> {base}, i32 {}",
+                    lanes[0]
+                )),
+            };
+        }
+        let k = lanes.len();
+        let mask = lanes
+            .iter()
+            .map(|i| format!("i32 {i}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Value {
+            ty: ValueType::Vector(k).into(),
+            repr: self.result(format!(
+                "shufflevector <{n} x float> {base}, <{n} x float> poison, <{k} x i32> <{mask}>"
+            )),
         }
     }
 
@@ -1072,8 +1111,11 @@ impl<'a> FunctionEmitter<'a> {
     }
 
     fn binary(&mut self, left: Value, op: BinaryOp, right: Value, span: Span) -> Value {
-        let left_type = left.value_type();
-        let is_float = left_type == ValueType::F32;
+        let left_type = builtins::float_shape(&[left.value_type(), right.value_type()])
+            .unwrap_or_else(|| left.value_type());
+        let left = self.broadcast(left, &left_type);
+        let right = self.broadcast(right, &left_type);
+        let is_float = left_type.width().is_some();
         if matches!(op, BinaryOp::Divide | BinaryOp::Remainder) && !is_float {
             return self.checked_i32_division(left, op, right, span);
         }
@@ -1228,6 +1270,7 @@ impl<'a> FunctionEmitter<'a> {
 fn llvm_value_type(ty: &ValueType) -> String {
     match ty {
         ValueType::I32 => "i32".into(),
+        ValueType::Vector(n) => format!("<{n} x float>"),
         ValueType::F32 => "float".into(),
         ValueType::Bool => "i1".into(),
         ValueType::Struct(name) => format!("%{}", symbol_name("struct", name)),
@@ -1250,6 +1293,7 @@ fn llvm_return_type(ty: &ReturnType) -> String {
 
 fn all_zero(value: &ConstantValue) -> bool {
     match value {
+        ConstantValue::Vector(v) => v.iter().all(|x| x.to_bits() == 0),
         ConstantValue::I32(n) => *n == 0,
         ConstantValue::F32(n) => n.to_bits() == 0,
         ConstantValue::Bool(b) => !b,
@@ -1260,6 +1304,13 @@ fn all_zero(value: &ConstantValue) -> bool {
 
 fn llvm_constant(value: &ConstantValue) -> String {
     match value {
+        ConstantValue::Vector(v) => format!(
+            "<{}>",
+            v.iter()
+                .map(|x| format!("float {}", llvm_float(*x)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         ConstantValue::I32(value) => value.to_string(),
         ConstantValue::F32(value) => llvm_float(*value),
         ConstantValue::Bool(value) => value.to_string(),

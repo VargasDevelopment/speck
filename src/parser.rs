@@ -436,6 +436,9 @@ impl Parser {
             TokenKind::I32 => Ok(ValueType::I32),
             TokenKind::F32 => Ok(ValueType::F32),
             TokenKind::Bool => Ok(ValueType::Bool),
+            TokenKind::Identifier(name) if ValueType::vector(&name).is_some() => {
+                Ok(ValueType::vector(&name).unwrap())
+            }
             TokenKind::Identifier(name) => self
                 .qualified_name(name, token.span)
                 .map(|(name, _)| ValueType::Struct(name)),

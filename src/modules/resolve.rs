@@ -134,7 +134,9 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
 }
 
 fn qualify(module: &str, name: &str) -> String {
-    if module.is_empty() {
+    if module.is_empty() && builtins::math_arity(name).is_some() {
+        format!("::{}", name)
+    } else if module.is_empty() {
         name.to_owned()
     } else {
         format!("{module}::{name}")
@@ -177,7 +179,7 @@ impl Resolver<'_> {
             }
         } else if let Some(resolved) = namespace.declarations.get(name) {
             *name = resolved.clone();
-        } else if !is_builtin(name) {
+        } else if !is_builtin(name) && builtins::math_arity(name).is_none() {
             // Never leave an unresolved name for the flattened program to bind
             // accidentally to a declaration belonging to the entry file.
             self.diagnostics.push(Diagnostic::new(
@@ -196,7 +198,7 @@ impl Resolver<'_> {
                     self.name(name, *span, "constant", false);
                 }
             }
-            ValueType::I32 | ValueType::F32 | ValueType::Bool => {}
+            ValueType::I32 | ValueType::F32 | ValueType::Vector(_) | ValueType::Bool => {}
         }
     }
 

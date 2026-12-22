@@ -148,6 +148,9 @@ fn convert_constant(target: ValueType, source: ConstantValue) -> Result<Constant
         (ValueType::I32, ConstantValue::F32(value)) => {
             Ok(ConstantValue::I32(safe_f32_to_i32(value)))
         }
+        (ValueType::Vector(_), _) | (_, ConstantValue::Vector(_)) => {
+            Err("invalid vector conversion".into())
+        }
         (_, ConstantValue::Bool(_)) => Err("cannot convert `bool` to a numeric type".into()),
         (ValueType::Bool, _) => Err("numeric conversions may only target `i32` or `f32`".into()),
         (ValueType::Array { .. }, _) | (_, ConstantValue::Array { .. }) => {
@@ -176,6 +179,21 @@ fn evaluate_binary(
     op: BinaryOp,
     right: ConstantValue,
 ) -> Result<ConstantValue, &'static str> {
+    if let Some(ValueType::Vector(n)) = crate::builtins::float_shape(&[left.ty(), right.ty()]) {
+        let lane = |v: &ConstantValue, i: usize| match v {
+            ConstantValue::Vector(v) => ConstantValue::F32(v[i]),
+            _ => v.clone(),
+        };
+        let mut result = Vec::new();
+        for i in 0..n {
+            let ConstantValue::F32(x) = evaluate_binary(lane(&left, i), op, lane(&right, i))?
+            else {
+                return Err("invalid vector operator");
+            };
+            result.push(x);
+        }
+        return Ok(ConstantValue::Vector(result));
+    }
     match (left, right) {
         (ConstantValue::I32(left), ConstantValue::I32(right)) => match op {
             BinaryOp::Add => left

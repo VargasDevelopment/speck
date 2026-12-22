@@ -75,18 +75,6 @@ pub const FUNCTIONS: &[BuiltinFunction] = &[
         llvm_symbol: "@crumb_sound_seek",
     },
     BuiltinFunction {
-        name: "sin",
-        params: &[ValueType::F32],
-        return_type: ReturnType::Value(ValueType::F32),
-        llvm_symbol: "@crumb_sin",
-    },
-    BuiltinFunction {
-        name: "sqrt",
-        params: &[ValueType::F32],
-        return_type: ReturnType::Value(ValueType::F32),
-        llvm_symbol: "@crumb_sqrt",
-    },
-    BuiltinFunction {
         name: "print_i32",
         params: &[ValueType::I32],
         return_type: ReturnType::Void,
@@ -172,4 +160,45 @@ pub fn constants(
 
 pub fn is_predefined_constant(name: &str) -> bool {
     constants(crate::resolution::Resolution::DEFAULT).any(|constant| constant.name == name)
+}
+
+pub(crate) fn float_shape(args: &[ValueType]) -> Option<ValueType> {
+    let mut result = ValueType::F32;
+    for arg in args {
+        if *arg == ValueType::F32 {
+            continue;
+        }
+        if !matches!(arg, ValueType::Vector(_)) || (result != ValueType::F32 && result != *arg) {
+            return None;
+        }
+        result = arg.clone();
+    }
+    Some(result)
+}
+
+pub(crate) fn math_arity(name: &str) -> Option<usize> {
+    Some(match name {
+        "abs" | "floor" | "ceil" | "fract" | "sin" | "cos" | "tan" | "exp" | "exp2" | "log"
+        | "sqrt" | "sign" | "saturate" | "length" | "normalize" => 1,
+        "min" | "max" | "pow" | "mod" | "step" | "dot" | "distance" | "cross" | "atan2" => 2,
+        "mix" | "clamp" | "smoothstep" => 3,
+        _ => return None,
+    })
+}
+
+pub(crate) fn math_type(name: &str, args: &[ValueType]) -> Option<ValueType> {
+    if math_arity(name)? != args.len() {
+        return None;
+    }
+    if matches!(name, "abs" | "min" | "max" | "clamp") && args.iter().all(|t| *t == ValueType::I32)
+    {
+        return Some(ValueType::I32);
+    }
+    let ty = float_shape(args)?;
+    match name {
+        "cross" if args != [ValueType::Vector(3), ValueType::Vector(3)] => None,
+        "dot" | "distance" if args[0] != args[1] => None,
+        "dot" | "distance" | "length" => Some(ValueType::F32),
+        _ => Some(ty),
+    }
 }

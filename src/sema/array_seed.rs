@@ -94,6 +94,7 @@ fn zero(ty: &ValueType, structs: &HashMap<String, StructDecl>) -> ConstantValue 
     match ty {
         ValueType::Bool => ConstantValue::Bool(false),
         ValueType::I32 => ConstantValue::I32(0),
+        ValueType::Vector(n) => ConstantValue::Vector(vec![0.0; *n]),
         ValueType::F32 => ConstantValue::F32(0.0),
         ValueType::Struct(name) => ConstantValue::Struct {
             name: name.clone(),

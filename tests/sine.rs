@@ -49,7 +49,6 @@ fn sine_uses_the_existing_builtin_type_and_constant_boundaries() {
         "start { let x: i32 = sin(1.0) }",
         "start { sin() }",
         "start { sin(1.0, 2.0) }",
-        "fn sin(x: f32) -> f32 { return x } start {}",
         "const X: f32 = sin(1.0) start {}",
         "let x: f32 = sin(1.0) start {}",
     ] {

@@ -464,7 +464,11 @@ fn validate_known_type(
         ValueType::Array { element, .. } => {
             validate_known_type(element, span, structs, diagnostics);
         }
-        ValueType::I32 | ValueType::F32 | ValueType::Bool | ValueType::Struct(_) => {}
+        ValueType::I32
+        | ValueType::F32
+        | ValueType::Vector(_)
+        | ValueType::Bool
+        | ValueType::Struct(_) => {}
     }
 }
 
@@ -743,7 +747,7 @@ impl<'a> FunctionChecker<'a> {
                     return;
                 }
                 if *op != AssignOp::Set {
-                    if !lvalue.ty.is_numeric() {
+                    if !lvalue.ty.is_numeric() && !matches!(lvalue.ty, ValueType::Vector(_)) {
                         self.error(
                             format!(
                                 "compound assignment requires a numeric target, but found `{}`",
@@ -763,6 +767,9 @@ impl<'a> FunctionChecker<'a> {
                 }
                 if let Some(actual) = actual
                     && lvalue.ty != actual
+                    && !(*op != AssignOp::Set
+                        && matches!(lvalue.ty, ValueType::Vector(_))
+                        && actual == ValueType::F32)
                 {
                     let direct_variable = matches!(target.kind, ExprKind::Variable(_));
                     let message = if *op == AssignOp::Set && direct_variable {
@@ -949,7 +956,9 @@ impl<'a> FunctionChecker<'a> {
                 }
                 let ty = self.require_value(operand, "unary operator")?;
                 match (op, ty.clone()) {
-                    (UnaryOp::Negate, ValueType::I32 | ValueType::F32) => Some(ty.into()),
+                    (UnaryOp::Negate, ValueType::I32 | ValueType::F32 | ValueType::Vector(_)) => {
+                        Some(ty.into())
+                    }
                     (UnaryOp::Not, ValueType::Bool) => Some(ValueType::Bool.into()),
                     (UnaryOp::Negate, _) => {
                         self.error("unary `-` requires `i32` or `f32`", expression.span);
@@ -980,6 +989,14 @@ impl<'a> FunctionChecker<'a> {
                         return None;
                     }
                     return Some(ValueType::Bool.into());
+                }
+                if matches!(
+                    op,
+                    BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide
+                ) && let Some(ty @ ValueType::Vector(_)) =
+                    builtins::float_shape(&[left_type.clone(), right_type.clone()])
+                {
+                    return Some(ty.into());
                 }
                 if left_type != right_type {
                     self.error(
@@ -1047,6 +1064,17 @@ impl<'a> FunctionChecker<'a> {
                 }
             }
             ExprKind::Call { name, args } => {
+                if !self.functions.contains_key(name) && builtins::math_arity(name).is_some() {
+                    let types = args
+                        .iter()
+                        .map(|a| self.require_value(a, "math argument"))
+                        .collect::<Option<Vec<_>>>()?;
+                    if let Some(ty) = builtins::math_type(name, &types) {
+                        return Some(ty.into());
+                    }
+                    self.error(format!("invalid arguments to `{name}` (expected matching f32 or vector operands, or supported i32 overload)"),expression.span);
+                    return None;
+                }
                 let Some(signature) = self.functions.get(name).cloned() else {
                     self.error(format!("unknown function `{name}`"), expression.span);
                     for arg in args {
@@ -1086,6 +1114,25 @@ impl<'a> FunctionChecker<'a> {
                 }
                 Some(signature.return_type)
             }
+            ExprKind::Conversion {
+                target: ValueType::Vector(n),
+                args,
+            } => {
+                let types = args
+                    .iter()
+                    .map(|a| self.require_value(a, "vector component"))
+                    .collect::<Option<Vec<_>>>()?;
+                if types.iter().map(ValueType::width).sum::<Option<usize>>() != Some(*n)
+                    && types != [ValueType::F32]
+                {
+                    self.error(
+                        format!("vec{n} requires one f32 or {n} float components"),
+                        expression.span,
+                    );
+                    return None;
+                }
+                Some(ValueType::Vector(*n).into())
+            }
             ExprKind::Conversion { target, args } => {
                 if args.len() != 1 {
                     self.error(
@@ -1104,6 +1151,10 @@ impl<'a> FunctionChecker<'a> {
                 match self.infer_expr(&args[0]) {
                     Some(ReturnType::Value(ValueType::I32 | ValueType::F32)) => {
                         Some(target.clone().into())
+                    }
+                    Some(ReturnType::Value(ValueType::Vector(_))) => {
+                        self.error("cannot convert vector to scalar", args[0].span);
+                        None
                     }
                     Some(ReturnType::Value(ValueType::Bool)) => {
                         self.error("cannot convert `bool` to a numeric type", args[0].span);
@@ -1276,6 +1327,17 @@ impl<'a> FunctionChecker<'a> {
 
     fn infer_field(&mut self, base: &Expr, name: &str, name_span: Span) -> Option<ValueType> {
         let base_type = self.require_value(base, "field access")?;
+        if let ValueType::Vector(n) = base_type {
+            if crate::ast::swizzle(n, name).is_none() {
+                self.error(format!("invalid vec{n} swizzle `{name}`"), name_span);
+                return None;
+            }
+            return Some(if name.len() == 1 {
+                ValueType::F32
+            } else {
+                ValueType::Vector(name.len())
+            });
+        }
         let ValueType::Struct(struct_name) = base_type else {
             self.error(
                 format!("type `{}` has no fields", base_type.name()),
@@ -1348,6 +1410,19 @@ impl<'a> FunctionChecker<'a> {
                 name_span,
             } => {
                 let root = self.infer_lvalue(base)?;
+                if let ValueType::Vector(n) = root.ty {
+                    if name.len() != 1 || crate::ast::swizzle(n, name).is_none() {
+                        self.error(
+                            "vector assignments require a single valid component",
+                            *name_span,
+                        );
+                        return None;
+                    }
+                    return Some(Lvalue {
+                        ty: ValueType::F32,
+                        ..root
+                    });
+                }
                 let ValueType::Struct(struct_name) = &root.ty else {
                     self.error(
                         format!("type `{}` has no fields", root.ty.name()),
