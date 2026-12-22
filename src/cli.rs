@@ -25,7 +25,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         [_program, command, source, keys, options @ ..] if command == "replay" => {
             let replay = replay::Capture::parse(options).and_then(|capture| {
                 let tape = replay::Tape::read(Path::new(keys))?;
-                Ok(Build::Replay(tape, capture))
+                Ok(Build::Replay(Box::new(tape), capture))
             });
             match replay {
                 Ok(replay) => build(Path::new(source), replay),
@@ -370,7 +370,7 @@ fn parse_dev_args(args: &[OsString]) -> Result<(PathBuf, dev::Options), String> 
 enum Build {
     Ppm,
     Native,
-    Replay(replay::Tape, replay::Capture),
+    Replay(Box<replay::Tape>, replay::Capture),
 }
 
 fn build(path: &Path, output: Build) -> ExitCode {
