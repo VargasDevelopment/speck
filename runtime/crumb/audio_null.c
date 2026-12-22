@@ -1,3 +1,5 @@
+#include "audio_internal.h"
+#include "audio_mix.h"
 #include "crumb.h"
 #include "crumb_internal.h"
 
@@ -22,11 +24,6 @@ void crumb_sound_resume(void) {}
 void crumb_sound_stop(void) {}
 float crumb_sound_position(void) { return 0.0f; }
 void crumb_sound_seek(float seconds) { (void)seconds; }
-
-#include "audio_internal.h"
-#if __has_include("audio_mix.h")
-#include "audio_mix.h"
-#endif
 
 void crumb_audio_begin_frame(void) {}
 void crumb_audio_end_frame(void) {}

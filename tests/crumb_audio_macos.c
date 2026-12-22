@@ -21,6 +21,11 @@ static int fail_at;
 static int operation;
 static int live;
 
+int spk_sound_channels(int handle) {
+    (void)handle;
+    return 1;
+}
+
 int spk_sound_lookup(int handle, const int16_t **data, unsigned int *sample_count) {
     (void)handle;
     (void)data;

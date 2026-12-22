@@ -1,8 +1,6 @@
 #include "audio_internal.h"
 #include "crumb.h"
-#if __has_include("audio_mix.h")
 #include "audio_mix.h"
-#endif
 
 #include <math.h>
 #include <stdatomic.h>
@@ -69,12 +67,8 @@ static atomic_int sound_stopped;
 /* Only the callback owns the backing track. */
 static struct backing_track backing_track;
 
-/* Older game objects supply only spk_sound_lookup. */
-__attribute__((weak)) int32_t spk_uses_stereo = 0;
-__attribute__((weak)) int spk_sound_channels(int handle) {
-    (void)handle;
-    return 1;
-}
+extern int32_t spk_uses_stereo;
+extern int spk_sound_channels(int handle);
 
 int crumb_audio_channels(void) { return spk_uses_stereo ? 2 : 1; }
 
@@ -263,8 +257,10 @@ static float advance(struct ramp *r) {
 
 static void mix_player(struct player *p, float out[2]) {
     const struct clip *c = &p->clip;
-    if (!c->data && !p->release)
+    if (!c->data && !p->release) {
+        p->last[0] = p->last[1] = 0;
         return;
+    }
     float gain = 0, a = 1, fraction = 0;
     size_t index = 0, next = 0;
     if (c->data) {
