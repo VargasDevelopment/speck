@@ -413,7 +413,7 @@ fn build(path: &Path, output: Build) -> ExitCode {
                     println!(
                         "Replay audio: {} (s16le {} 48000 Hz)",
                         display_path(audio).display(),
-                        if llvm_ir.contains("@spk_uses_stereo = constant i32 1") {
+                        if program.analysis.stereo {
                             "stereo"
                         } else {
                             "mono"

@@ -15,6 +15,30 @@ pub struct PredefinedConstant {
 
 pub const FUNCTIONS: &[BuiltinFunction] = &[
     BuiltinFunction {
+        name: "image_size",
+        params: &[ValueType::I32],
+        return_type: ReturnType::Value(ValueType::Vector(2)),
+        llvm_symbol: "@crumb_image_size",
+    },
+    BuiltinFunction {
+        name: "sample",
+        params: &[ValueType::I32, ValueType::Vector(2)],
+        return_type: ReturnType::Value(ValueType::Vector(4)),
+        llvm_symbol: "@crumb_sample",
+    },
+    BuiltinFunction {
+        name: "sample_repeat",
+        params: &[ValueType::I32, ValueType::Vector(2)],
+        return_type: ReturnType::Value(ValueType::Vector(4)),
+        llvm_symbol: "@crumb_sample_repeat",
+    },
+    BuiltinFunction {
+        name: "texel",
+        params: &[ValueType::I32, ValueType::I32, ValueType::I32],
+        return_type: ReturnType::Value(ValueType::Vector(4)),
+        llvm_symbol: "@crumb_texel",
+    },
+    BuiltinFunction {
         name: "load_i32",
         params: &[ValueType::I32, ValueType::I32],
         return_type: ReturnType::Value(ValueType::I32),

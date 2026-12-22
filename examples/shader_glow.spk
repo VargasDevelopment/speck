@@ -1,0 +1,14 @@
+game "Glow" resolution(320, 180)
+
+shader glow(p: vec2, centre: vec2, radius: f32, tint: vec3) -> vec4 {
+    let d: f32 = length(p - centre) / radius
+    return vec4(tint * saturate(1.0 - d), 0.0)
+}
+
+start {}
+update(dt: f32) {}
+draw {
+    clear_rgb(8, 12, 24)
+    glow(SCREEN, vec4(0.0, 0.0, 320.0, 180.0), BLEND_ADD,
+         vec2(160.0, 90.0), 80.0, vec3(0.3, 0.8, 1.0))
+}

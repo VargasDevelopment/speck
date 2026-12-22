@@ -43,6 +43,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub struct CheckedProgram {
     ast: Program,
+    pub(crate) analysis: sema::shaders::Analysis,
     sources: SourceMap,
 }
 
@@ -96,8 +97,12 @@ impl CheckedProgram {
                 span: image.span,
             });
         }
-        match sema::check(&mut ast) {
-            Ok(()) => Ok(Self { ast, sources }),
+        match sema::analyze(&mut ast) {
+            Ok(analysis) => Ok(Self {
+                ast,
+                sources,
+                analysis,
+            }),
             Err(diagnostics) => Err(AnalysisError {
                 sources,
                 diagnostics,

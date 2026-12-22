@@ -36,7 +36,9 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
                     program
                         .functions
                         .iter()
-                        .filter(|item| item.kind == FunctionKind::Named)
+                        .filter(|item| {
+                            matches!(item.kind, FunctionKind::Named | FunctionKind::Shader)
+                        })
                         .map(|item| (&item.name, item.span)),
                 );
             for (name, span) in names {
@@ -109,7 +111,7 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
             resolver.expression(&mut global.init);
         }
         for function in &mut program.functions {
-            if function.kind == FunctionKind::Named {
+            if matches!(function.kind, FunctionKind::Named | FunctionKind::Shader) {
                 function.name = namespaces[index].declarations[&function.name].clone();
             }
             for param in &mut function.params {

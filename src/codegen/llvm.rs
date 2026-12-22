@@ -1,4 +1,5 @@
 mod math;
+mod shader;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -16,6 +17,7 @@ struct Signature {
     params: Vec<ValueType>,
     return_type: ReturnType,
     symbol: String,
+    shader_id: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -84,6 +86,7 @@ fn emit_program(
     target_triple: Option<&str>,
     diagnostics: RuntimeDiagnostics<'_>,
 ) -> String {
+    let checked = program;
     let program = program.ast();
     let functions = function_signatures(program);
     let structs = program
@@ -146,7 +149,11 @@ fn emit_program(
     }
     output.push('\n');
     super::embedded_data::emit(&mut output, program);
+    output.push_str(shader::DECLS);
     for builtin in builtins::FUNCTIONS {
+        if shader::IMAGE_CALLS.contains(&builtin.name) {
+            continue;
+        }
         let params = builtin
             .params
             .iter()
@@ -225,7 +232,10 @@ fn emit_program(
         output.push('\n');
     }
 
-    for function in &program.functions {
+    for (index, function) in program.functions.iter().enumerate() {
+        if !checked.analysis.ordinary.contains(&index) {
+            continue;
+        }
         let emitter = FunctionEmitter::new(
             function,
             &globals,
@@ -237,29 +247,20 @@ fn emit_program(
         output.push_str(&emitter.emit(program.title.len()));
         output.push('\n');
     }
-    let stereo = program.sounds.iter().any(|s| s.channels == 2)
-        || [
-            "play",
-            "channel_play",
-            "channel_stop",
-            "channel_volume",
-            "channel_lowpass",
-            "channel_position",
-            "master_volume",
-        ]
-        .iter()
-        .any(|name| {
-            output
-                .lines()
-                .any(|line| line.contains("call ") && line.contains(&format!("@crumb_{name}(")))
-        });
     writeln!(
         output,
         "@spk_uses_stereo = constant i32 {}",
-        i32::from(stereo)
+        i32::from(checked.analysis.stereo)
     )
     .unwrap();
-    output.push_str("@spk_shader_count = constant i32 0\n@spk_shaders = constant [0 x ptr] []\n@spk_metal_source = constant [1 x i8] zeroinitializer\n");
+    shader::emit(
+        &mut output,
+        checked,
+        &globals,
+        &constants,
+        &structs,
+        &functions,
+    );
     if output.ends_with("\n\n") {
         output.pop();
     }
@@ -275,13 +276,21 @@ fn function_signatures(program: &Program) -> HashMap<String, Signature> {
                 Signature {
                     params: builtin.params.to_vec(),
                     return_type: builtin.return_type.clone(),
+                    shader_id: None,
                     symbol: builtin.llvm_symbol.to_owned(),
                 },
             )
         })
         .collect::<HashMap<_, _>>();
+    let mut next_id = 0;
     for function in &program.functions {
-        if function.kind == FunctionKind::Named {
+        if matches!(function.kind, FunctionKind::Named | FunctionKind::Shader) {
+            let shader_id = if function.kind == FunctionKind::Shader {
+                next_id += 1;
+                Some(next_id - 1)
+            } else {
+                None
+            };
             signatures.insert(
                 function.name.clone(),
                 Signature {
@@ -291,6 +300,7 @@ fn function_signatures(program: &Program) -> HashMap<String, Signature> {
                         .map(|param| param.ty.clone())
                         .collect(),
                     return_type: function.return_type.clone(),
+                    shader_id,
                     symbol: format!("@{}", symbol_name("fn", &function.name)),
                 },
             );
@@ -300,6 +310,7 @@ fn function_signatures(program: &Program) -> HashMap<String, Signature> {
 }
 
 struct FunctionEmitter<'a> {
+    shader: Option<&'a [String]>,
     function: &'a Function,
     globals: &'a HashMap<String, Variable>,
     constants: &'a HashMap<String, ConstantValue>,
@@ -325,6 +336,7 @@ impl<'a> FunctionEmitter<'a> {
         diagnostics: RuntimeDiagnostics<'a>,
     ) -> Self {
         Self {
+            shader: None,
             function,
             globals,
             constants,
@@ -351,17 +363,26 @@ impl<'a> FunctionEmitter<'a> {
             .collect::<Vec<_>>()
             .join(", ");
         let symbol = match self.function.kind {
-            FunctionKind::Named => symbol_name("fn", &self.function.name),
+            FunctionKind::Shader | FunctionKind::Named => symbol_name("fn", &self.function.name),
             FunctionKind::Start => "spk_start".into(),
             FunctionKind::Update => "spk_update".into(),
             FunctionKind::Draw => "spk_draw".into(),
         };
 
-        self.lines.push(format!(
-            "define {} @{symbol}({params}) {{",
-            llvm_return_type(&self.function.return_type)
-        ));
-        self.lines.push("entry:".into());
+        let ret = llvm_return_type(&self.function.return_type);
+        if let Some(prologue) = self.shader {
+            let comma = if params.is_empty() { "" } else { ", " };
+            self.lines.push(format!(
+                "define internal {ret} {}(ptr %globals{comma}{params}) alwaysinline {{",
+                self.functions[&self.function.name].symbol
+            ));
+            self.lines.push("entry:".into());
+            self.lines.extend_from_slice(prologue);
+        } else {
+            self.lines
+                .push(format!("define {ret} @{symbol}({params}) {{"));
+            self.lines.push("entry:".into());
+        }
 
         if self.function.kind == FunctionKind::Start {
             self.instruction(format!(
@@ -718,7 +739,7 @@ impl<'a> FunctionEmitter<'a> {
                 let element_type = element_type.clone();
                 let array_type = llvm_value_type(&base.ty);
                 let index = self.expression(index);
-                self.bounds_check(&index.repr, length, expression.span);
+                let index = self.index(index, length, expression.span);
                 let pointer = self.temp();
                 self.instruction(format!(
                     "{pointer} = getelementptr inbounds {array_type}, ptr {}, i32 0, i32 {}",
@@ -767,6 +788,18 @@ impl<'a> FunctionEmitter<'a> {
         }
     }
 
+    fn index(&mut self, mut v: Value, length: usize, span: Span) -> Value {
+        if self.shader.is_some() {
+            let lower = self.result(format!("call i32 @llvm.smax.i32(i32 {}, i32 0)", v.repr));
+            v.repr = self.result(format!(
+                "call i32 @llvm.smin.i32(i32 {lower}, i32 {})",
+                length - 1
+            ));
+        } else {
+            self.bounds_check(&v.repr, length, span);
+        }
+        v
+    }
     fn bounds_check(&mut self, index: &str, length: usize, span: Span) {
         let nonnegative = self.temp();
         self.instruction(format!("{nonnegative} = icmp sge i32 {index}, 0"));
@@ -848,7 +881,7 @@ impl<'a> FunctionEmitter<'a> {
                     let storage = self.entry_alloca(&array_type);
                     self.instruction(format!("store {array_type} {}, ptr {storage}", base.repr));
                     let index = self.expression(index);
-                    self.bounds_check(&index.repr, length, expression.span);
+                    let index = self.index(index, length, expression.span);
                     let pointer = self.temp();
                     self.instruction(format!(
                         "{pointer} = getelementptr inbounds {array_type}, ptr {storage}, i32 0, i32 {}",
@@ -942,6 +975,9 @@ impl<'a> FunctionEmitter<'a> {
                     self.binary(left, *op, right, expression.span)
                 }
             }
+            ExprKind::Call { name, args } if shader::IMAGE_CALLS.contains(&name.as_str()) => {
+                self.image_call(name, args)
+            }
             ExprKind::Call { name, args } if !self.functions.contains_key(name) => {
                 self.math(name, args)
             }
@@ -951,7 +987,10 @@ impl<'a> FunctionEmitter<'a> {
                     .get(name)
                     .expect("semantic checking guarantees called functions")
                     .clone();
-                let args = args
+                if let Some(id) = signature.shader_id {
+                    return self.draw_shader(id, args);
+                }
+                let mut args = args
                     .iter()
                     .zip(&signature.params)
                     .map(|(argument, expected)| {
@@ -960,6 +999,13 @@ impl<'a> FunctionEmitter<'a> {
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
+                if self.shader.is_some() {
+                    args = if args.is_empty() {
+                        "ptr %globals".into()
+                    } else {
+                        format!("ptr %globals, {args}")
+                    };
+                }
                 if signature.return_type == ReturnType::Void {
                     self.instruction(format!("call void {}({args})", signature.symbol));
                     Value {
@@ -1221,6 +1267,14 @@ impl<'a> FunctionEmitter<'a> {
         ));
         let invalid = self.temp();
         self.instruction(format!("{invalid} = or i1 {is_zero}, {overflows}"));
+        if self.shader.is_some() {
+            let safe = self.result(format!("select i1 {invalid}, i32 1, i32 {}", right.repr));
+            let q = self.result(format!("{mnemonic} i32 {}, {safe}", left.repr));
+            return Value {
+                ty: ValueType::I32.into(),
+                repr: self.result(format!("select i1 {invalid}, i32 0, i32 {q}")),
+            };
+        }
         self.terminate(format!(
             "br i1 {invalid}, label %{failure_label}, label %{valid_label}"
         ));

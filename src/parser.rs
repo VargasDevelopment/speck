@@ -156,6 +156,10 @@ impl Parser {
                 functions.push(self.parse_update()?);
             } else if self.at(&TokenKind::Draw) {
                 functions.push(self.parse_draw()?);
+            } else if matches!(&self.current().kind,TokenKind::Identifier(n) if n=="shader") {
+                let mut f = self.parse_named_function()?;
+                f.kind = FunctionKind::Shader;
+                functions.push(f);
             } else if self.at(&TokenKind::Fn) {
                 functions.push(self.parse_named_function()?);
             } else {
@@ -443,7 +447,7 @@ impl Parser {
     }
 
     fn parse_named_function(&mut self) -> Result<Function, Diagnostic> {
-        let start = self.expect(&TokenKind::Fn, "expected `fn`")?.span;
+        let start = self.advance().span;
         let (name, _) = self.identifier("expected a function name")?;
         self.expect(&TokenKind::LeftParen, "expected `(` after function name")?;
         let mut params = Vec::new();

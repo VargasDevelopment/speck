@@ -236,6 +236,7 @@ pub struct Global {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FunctionKind {
+    Shader,
     Named,
     Start,
     Update,
