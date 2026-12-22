@@ -1,8 +1,7 @@
 # Architecture
 
-Speck remains one Rust crate plus a small C runtime. The compiler has one direct
-production dependency (`ctrlc`); integration tests also use `tempfile`. Generated
-games do not link Rust:
+Speck remains one Rust crate plus a small C runtime. The compiler uses `ctrlc` and `png`.
+Integration tests also use `tempfile`. Generated games do not link Rust.
 
 ```text
 .spk entry file and imports
@@ -48,7 +47,10 @@ The LLVM backend only produces text. Tool discovery, files, subprocesses, and
 linking live in `toolchain.rs`, keeping the emitter independent of LLVM's API.
 `runtime_sources.rs` embeds CRuMB's source bundle and owns temporary input
 directories during native compilation, so installed compilers do not depend
-on their original checkout.
+on their original checkout. Up to four Clang processes compile the selected
+runtime sources concurrently. `CheckedProgram::asset_blobs` supplies decoded
+image and sound data for a separate read-only assembly object. Each `.incbin`
+symbol starts on a 16-byte boundary. Only descriptors go into LLVM IR.
 A future library-based backend can therefore replace the emitter without
 changing parsing or semantics.
 
@@ -206,8 +208,22 @@ CRuMB's graphics path is split by responsibility:
 
 - `framebuffer.c` owns a packed, row-major RGB framebuffer with per-game dimensions (320x180 by default) and implements
   clear and clipped rectangle rasterization, including per-channel integer alpha blending.
+  Shader programs route these same operations into the ordered screen draw stream.
+- `gfx.h` defines the descriptor tables, capture slices, draw calls and pad queries.
+  `gfx_cpu.c` clips pixel centers, distributes scanlines among the caller and up to
+  seven workers, and samples premultiplied RGBA8 assets or persistent RGBA16F targets.
+  Target writes are staged until the draw finishes so feedback can discard the whole draw.
+- On macOS `gfx_metal.m` compiles the embedded Metal source at startup and builds
+  the blend and pixel format variants. Consecutive draws to one texture share
+  a render pass. Three command buffers can be in flight. Each has a shared
+  arena for parameters and global snapshots. Unchanged slices reuse the previous
+  snapshot for that shader. The compiler's feedback guard rejects self-sampling
+  and routes unresolved target reads through the CPU with synchronized textures.
+  `SCREEN` uses RGBA8. Reading a pixel or capturing a frame waits for the GPU.
+  `SPECK_GPU=0` selects CPU rendering. `SPECK_GPU_TIMING=1` logs GPU milliseconds
+  per command buffer.
 - `input.c` owns fixed current, pressed, and released bytes for the shared keyboard catalog's
-  key identifiers plus the runtime quit flag. It allocates nothing,
+  key identifiers, pad state and the runtime quit flag. It allocates nothing,
   bounds-checks every public query, and can be manipulated directly by tests.
 - `present_ppm.c` is selected for normal builds. After every `spk_draw`, it
   overwrites `build/frame.ppm` with a dependency-free binary P6 PPM image.
@@ -219,7 +235,7 @@ CRuMB's graphics path is split by responsibility:
   records over the reverse direction of that socket.
 - `present_cocoa.m` is selected by `speck run` and `speck build --native` on macOS ARM64. It owns the
   AppKit window, native-key translation, event pumping, focus-loss release,
-  CoreGraphics image presentation, backing-pixel scaling, and window-close
+  Metal or CoreGraphics presentation, backing-pixel scaling, and window-close
   request.
 - `crumb.c` owns lifecycle sequencing and calls four private presenter hooks:
   initialize, poll, present, and shut down. Poll and present report continue,
@@ -231,7 +247,7 @@ CRuMB's graphics path is split by responsibility:
   shuts down the selected presenter, and restores the previous handler.
 
 The public C ABI provides compile-time per-game framebuffer dimensions and pixel access, the
-typed functions emitted by Speck, and the four input/quit functions. Stable key
+typed functions emitted by Speck, and the input and quit functions. Stable key
 numbers live only in CRuMB's private header and the compiler's predefined
 constants. Browser codes, HTTP, TCP, AppKit, `NSEvent`, and macOS hardware codes
 are absent from the public header and Speck semantics. Every presenter consumes
@@ -242,7 +258,7 @@ programs, drawing operations, or the rasterizer.
 The interactive frame lifecycle is deliberately explicit:
 
 1. Clear the previous frame's `pressed` and `released` flags.
-2. Call the selected presenter's nonblocking poll hook and apply all pending
+2. Call the selected presenter's poll hook and apply all pending
    transitions.
 3. Run `spk_update(dt)` and `spk_draw` while input state remains stable.
 4. Present the completed framebuffer.
@@ -256,15 +272,14 @@ no-op, preserving deterministic five-frame output.
 
 ## Headless replay
 
-`src/cli/replay.rs` validates [keyboard scripts](replay.md) against the key
-catalog. The driver isolates saves and passes a private native-endian input
-file on stdin. It contains a 32-bit total frame count followed by runs with
-a 32-bit duration and one held byte per catalog key. The replay variant of
-`present_ppm.c` applies each new set through `crumb_input_set_key`. This
-preserves the same transition semantics as interactive play. It skips
-intermediate disk writes and stops after presenting the last requested frame
-or the frame calling `quit()`. Neither the script parser nor its input channel
-enters ordinary game builds.
+`src/cli/replay.rs` validates [input tapes](replay.md) before building. It passes a
+private native-endian stream on stdin with the frame count, controller presence,
+save seeds and runs. A run holds the duration, complete keyboard state, button
+mask, six axes and a screenshot flag. `present_ppm.c` seeds isolated storage
+before `spk_start` and applies each run through the shared input state. Replay
+uses the same renderer offscreen, without pacing. It reads back only requested
+frames and the final frame. Rust encodes named PNG shots from scratch files
+after a successful run. Optional audio capture renders 800 frames per update.
 
 ## Native Cocoa presenter
 
@@ -275,18 +290,20 @@ generation and returns without starting the game. The Cocoa window reuses the
 compiler's zero-terminated `spk_game_title` bytes. Storage hashes the full
 title using its explicit byte length. The
 toolchain compiles `present_cocoa.m` explicitly as Objective-C and links AppKit
-and CoreGraphics along with AudioToolbox for that variant. Apple Clang's framework autolinking also
-records Foundation, CoreFoundation, `libobjc`, and `libSystem` as direct system loads. PPM,
-browser-development, and normal Linux builds never compile the `.m` file or see
-Apple framework arguments.
+and CoreGraphics along with AudioToolbox for that variant. Only macOS
+shader builds link Metal. Cocoa games using controller calls also link
+GameController and CoreHaptics. `present_pad.m` polls the first extended
+gamepad, tracks disconnects, flips stick Y and drives separate handle
+actuators where supported.
 
-The presenter creates one titled, closable, miniaturizable, resizable `NSWindow`
-with a first-responder custom `NSView`. Each completed `spk_draw` is presented synchronously:
-the view makes a `CGImage` over CRuMB's packed RGB888 bytes, disables
-CoreGraphics interpolation and antialiasing, and draws into a centered
-backing-pixel rectangle. When at least one native-size framebuffer fits, the
-scale is the largest fitting integer; smaller windows use a fractional
-nearest-neighbor downscale. Unused space is black letterbox area. AppKit events
+The titled, resizable window uses a first-responder `NSView`. The default
+size is 960×540 points. Larger games fit within 80% of the visible screen.
+F11 or Control-Command-F toggles full screen. The cursor hides while the
+full-screen window has focus. A `CAMetalLayer` displays the screen texture
+at backing resolution using a linear sampler, with black bars to preserve
+aspect ratio. The CPU fallback uses CoreGraphics with high interpolation
+quality for shaders. Games without shaders keep integer nearest-neighbor
+scaling when possible and fractional downscaling otherwise. AppKit events
 are drained by the pre-update poll hook on the main thread. `keyDown:` and
 `keyUp:` translate physical codes through the shared catalog; AppKit repeat
 events are ignored. `flagsChanged:` uses device-specific modifier masks to keep
@@ -296,12 +313,13 @@ is not a presenter-level exit shortcut. `windowWillClose` releases keys and
 converts the close button into the private clean-stop result instead of
 terminating the process inside Cocoa.
 
-Both interactive presenters use a monotonic deadline advanced by 16,666,667 ns.
-Frame work consumes part of the interval, so CRuMB sleeps only for the remaining
-time instead of sleeping a fixed duration after every frame. A deadline missed
-by more than one interval is reset rather than causing an extended catch-up
-burst. The Speck-visible `dt` remains the provisional fixed `1/60`; it is
-simulation time, not a measurement of wall-clock work or display refresh.
+On macOS 14 and newer a view display link requests 60 Hz, including on
+120 Hz displays. The event pump waits for the next tick before updating.
+It continues processing events while minimized and suspends game updates
+until restored. Focus loss clears keyboard and controller state. A timeout
+keeps covered windows responsive if callbacks stop. Older systems use a
+timed event wait. The browser presenter uses monotonic deadlines. Both
+presenters pass a fixed `1/60` delta to game code.
 
 ## Native audio
 
@@ -313,8 +331,10 @@ host. Audio is a separate runtime subsystem, not part of the Cocoa window.
 
 `audio.c` validates requests and sends immutable commands through a fixed
 32-entry single-producer/single-consumer queue with lock-free C11 atomics.
-The callback alone owns eight voices. It snapshots pending commands per buffer,
-drops new requests at capacity, and renders 48 kHz mono signed 16-bit PCM.
+The callback owns eight procedural voices and renders 48 kHz PCM16.
+Stereo assets or new mixer calls select interleaved stereo. The mixer
+also has 32 pitched one-shot voices and 16 independent channels. CRuMB
+publishes channel commands together after startup and after each draw.
 Sine tones and deterministic pseudo-random noise use a short attack and decay;
 mixing reserves per-voice headroom and clamps the final sum. Rendering performs
 no allocation, locking, logging, or calls into Speck. Tests exercise synthesis
@@ -322,10 +342,10 @@ without audio hardware, including concurrent submission and numerical extremes.
 
 Top-level `sound NAME = "path.wav"` declarations are resolved relative to their
 declaring module. The loader validates a 32 MiB/180 second subset of RIFF/WAVE
-(48 kHz, mono, PCM16), records both the requested path and canonical symlink
+(48 kHz, mono or stereo, PCM16), records both the requested path and canonical symlink
 target as dependencies, and assigns handles by sorted resolved declaration name.
-It retains only PCM bytes. LLVM emission stores those bytes in aligned private
-globals and generates `spk_sound_lookup`, so the runtime executable has no asset
+It retains PCM bytes in the linked asset object. LLVM emission generates
+`spk_sound_lookup`, so the runtime executable has no asset
 file I/O or dependency on the source tree.
 
 `audio.c` owns a second fixed single-producer/single-consumer queue for play and
@@ -386,22 +406,17 @@ tool. They do not appear in a generated normal game executable.
   Apple system frameworks.
 - CRuMB uses `printf` solely for development verification.
 - Keyboard input is physical digital input from the shared catalog. There is
-  no text, mouse, controller, or lock-key/Fn API. Platform-reserved shortcuts
+  no text, mouse, or lock-key/Fn API. Platform-reserved shortcuts
   may be intercepted before reaching the game.
-- The Cocoa presenter has no assets, allocation API, display-link
-  synchronization, full-screen mode, or game-specific behavior. It redraws at
-  a deadline-paced nominal 60 Hz rather than synchronizing to the monitor's
-  refresh, so frame delivery can drift, tear, or skip under load.
 - Native window presentation is macOS ARM64-only. Linux retains PPM and browser
   development presentation and never attempts to compile Objective-C.
 - The browser transport keeps only the newest frame and has no compression,
   authentication, TLS, persistent browser connection, or hot reload. Its HTTP listener is
   loopback-only unless the developer explicitly selects another bind address.
-- Software drawing supports clearing and opaque or blended rectangles in RGB888 format.
 - Global initialization is deliberately compile-time-only; local constants and
   general compile-time execution do not exist.
 - Range loops support only an exclusive `i32` upper bound and unit positive
-  stepping. There are no range values, array iterators, `break`, or `continue`.
+  stepping. There are no range values or array iterators.
 - Constant evaluation diagnoses integer overflow and division by zero. Runtime
   integer overflow and division-by-zero behavior remain provisional.
 - The backend emits straightforward stack-based IR and relies on Clang's LLVM

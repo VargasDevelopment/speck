@@ -1,6 +1,6 @@
-# Replaying keyboard input
+# Replaying keyboard and controller input
 
-`speck replay <game.spk> <keys>` runs a finite series of keyboard states
+`speck replay <game.spk> <keys>` runs a finite series of input states
 through a game and saves the last frame to `build/frame.ppm`. This works on
 both supported hosts without a window, browser, audio device or wall-clock
 pacing. The game still receives a fixed 1/60 second delta and runs every
@@ -23,7 +23,7 @@ For example, this script starts a dive and swims a rectangle.
 cargo run -- replay games/hellbender/hellbender.spk games/hellbender/tests/first-light.keys
 ```
 
-Each nonblank line starts with a positive decimal frame count. Separate
+Each input row starts with a positive decimal frame count. Separate
 [key names](language.md#digital-keyboard-input-and-shutdown) with whitespace.
 Use `#` for comments. A count alone releases all keys. The script can cover
 up to 216,000 frames, one hour of simulation. The compiler validates the
@@ -35,6 +35,38 @@ the game's update. For example, `5 KEY_W` followed by `1 KEY_W KEY_SPACE`
 keeps W down for six frames, presses W once, and presses Space on frame six.
 A new press needs at least one frame with that key up. Two transitions of
 the same key inside one frame cannot be expressed.
+
+## Saves, controllers and screenshots
+
+```text
+save 0 42
+10
+shot dash
+30 KEY_W PAD_A PAD_LX=0.8 PAD_LY=-0.25
+shot idle
+1
+```
+
+Here, slot 0 contains 42 when `start` runs. Use `save SLOT VALUE` before
+the first input row. Slots run from 0 through 15 and values are signed
+32-bit integers. The last value for each slot wins.
+
+Any pad column connects one simulated controller for the whole tape.
+Button names are `PAD_A`, `PAD_B`, `PAD_X`, `PAD_Y`, `PAD_L1`, `PAD_R1`,
+`PAD_L2`, `PAD_R2`, `PAD_UP`, `PAD_DOWN`, `PAD_LEFT`, `PAD_RIGHT`,
+`PAD_START`, `PAD_SELECT`, `PAD_L3` and `PAD_R3`. Assign values from
+−1 through 1 to `PAD_LX`, `PAD_LY`, `PAD_RX`, `PAD_RY`, `PAD_LT` and
+`PAD_RT`. Positive Y points down. Each row releases omitted buttons and
+resets omitted axes to zero. Rumble has no effect during replay.
+
+`shot NAME` captures the first frame of the next row. This example writes
+frames 11 and 41 to `build/shots/dash.png` and `build/shots/idle.png`.
+Use up to 240 ASCII letters, digits, underscores or hyphens for the name.
+The driver publishes only shots reached before the game stops.
+
+Shader programs render offscreen with Metal on macOS. Set `SPECK_GPU=0`
+to use the threaded CPU renderer available on both hosts. Small rounding
+differences between renderers are possible.
 
 Each invocation starts with a fresh private save directory, even when
 `SPECK_SAVE_DIR` is set. Saves can be read back during the replay. The driver
@@ -62,6 +94,11 @@ behaves as described above.
 | ------- | ------------------------------------------------------------------- | ---------------------------------------------------- |
 | `video` | Packed top-down RGB8, `width × height × 3` bytes                    | `-f rawvideo -pix_fmt rgb24 -s WxH -r 60`            |
 | `audio` | 800 little-endian signed 16-bit mono samples at 48 kHz (1600 bytes) | `-f s16le -ar 48000 -ac 1`                           |
+| `audio` (stereo) | 800 interleaved left/right PCM16 pairs at 48 kHz (3200 bytes) | `-f s16le -ar 48000 -ac 2` |
+
+A stereo sound or a call to `play`, `channel_*` or `master_volume` selects
+stereo. The replay summary reports the format. Use the matching `-ac`
+value when encoding.
 
 Frame _n_ of the video matches frame _n_ of the audio. The final video
 frame is also the one saved to `build/frame.ppm`. On success the command
@@ -80,8 +117,8 @@ ffmpeg -f rawvideo -pix_fmt rgb24 -s 480x270 -r 60 -i clip.rgb \
   -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest clip.mp4
 ```
 
-Raw video uses about 23 MB per second at 480×270. Audio uses about 5.8 MB per
-minute. For a long capture, stream the video through a FIFO into ffmpeg. Write
+Raw video uses about 23 MB per second at 480×270. Mono audio uses about 5.8 MB per
+minute and stereo uses twice that. For a long capture, stream the video through a FIFO into ffmpeg. Write
 the audio to a regular file, then add it in a quick remux.
 
 ```sh
