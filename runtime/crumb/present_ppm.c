@@ -20,7 +20,7 @@ enum { CRUMB_CAPTURE_SAMPLES = CRUMB_AUDIO_SAMPLE_RATE / 60 };
    (u32 duration, one byte per catalog key). No pacing or input parser here. */
 static uint32_t frames_left;
 static uint32_t held;
-/* Opt-in streams of every frame: packed RGB8 and one frame of s16le mono PCM. */
+/* Opt-in streams of every frame: packed RGB8 and one frame of interleaved s16le PCM. */
 static FILE *video_capture;
 static FILE *audio_capture;
 
@@ -58,15 +58,16 @@ static int capture_frame(void) {
         return 1;
     }
     if (audio_capture != NULL) {
-        int16_t samples[CRUMB_CAPTURE_SAMPLES];
+        int16_t samples[2 * CRUMB_CAPTURE_SAMPLES];
+        const int count = CRUMB_CAPTURE_SAMPLES * crumb_audio_channels();
         unsigned char bytes[sizeof samples];
         crumb_audio_render(samples, CRUMB_CAPTURE_SAMPLES);
-        for (int i = 0; i < CRUMB_CAPTURE_SAMPLES; ++i) {
+        for (int i = 0; i < count; ++i) {
             const uint16_t sample = (uint16_t)samples[i];
             bytes[2 * i] = (unsigned char)sample;
             bytes[2 * i + 1] = (unsigned char)(sample >> 8);
         }
-        if (fwrite(bytes, 1, sizeof bytes, audio_capture) != sizeof bytes) {
+        if (fwrite(bytes, 2, count, audio_capture) != (size_t)count) {
             return 1;
         }
     }

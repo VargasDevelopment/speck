@@ -2,7 +2,11 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "audio_internal.h"
 #include "crumb.h"
+#ifdef CRUMB_GFX
+#include "gfx_internal.h"
+#endif
 #include "crumb_internal.h"
 
 #include <math.h>
@@ -112,8 +116,14 @@ static int crumb_frame_limit(void) {
 
 int crumb_init(void) {
     crumb_input_reset();
+#ifdef CRUMB_GFX
+    if (crumb_gfx_init()) return 1;
+#endif
     crumb_clear_rgb(0, 0, 0);
     if (crumb_present_init() != 0) {
+#ifdef CRUMB_GFX
+        crumb_gfx_shutdown();
+#endif
         return 1;
     }
     crumb_audio_init();
@@ -160,6 +170,9 @@ void crumb_shutdown(void) {
     crumb_audio_shutdown();
     crumb_input_release_all();
     crumb_present_shutdown();
+#ifdef CRUMB_GFX
+    crumb_gfx_shutdown();
+#endif
 }
 
 int crumb_run(void) {
@@ -183,7 +196,9 @@ int crumb_run(void) {
         crumb_platform_shutdown();
         return 1;
     }
+    crumb_audio_begin_frame();
     spk_start();
+    crumb_audio_end_frame();
 #ifdef CRUMB_PACED
     if (crumb_pacing_init(&next_frame_deadline) != 0) {
         fputs("CRuMB could not initialize frame pacing\n", stderr);
@@ -207,9 +222,14 @@ int crumb_run(void) {
         if (presentation == CRUMB_PRESENT_STOP || crumb_platform_should_stop()) {
             break;
         }
+        crumb_audio_begin_frame();
         spk_update(dt);
         spk_draw();
+        crumb_audio_end_frame();
         presentation = crumb_present();
+#ifdef CRUMB_GFX
+        crumb_gfx_end_frame();
+#endif
         ++frames_completed;
         if (presentation == CRUMB_PRESENT_ERROR) {
             fputs("CRuMB presenter failed\n", stderr);

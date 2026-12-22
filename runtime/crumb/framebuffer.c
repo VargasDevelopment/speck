@@ -1,4 +1,7 @@
 #include "crumb.h"
+#ifdef CRUMB_GFX
+#include "gfx_internal.h"
+#endif
 
 #include <stdint.h>
 
@@ -22,6 +25,10 @@ static void write_pixel(int x, int y, unsigned char red, unsigned char green, un
 }
 
 void crumb_clear_rgb(int red, int green, int blue) {
+#ifdef CRUMB_GFX
+    crumb_fill_rect(0, 0, CRUMB_FRAMEBUFFER_WIDTH, CRUMB_FRAMEBUFFER_HEIGHT, red, green, blue);
+    return;
+#endif
     int x;
     int y;
     const unsigned char clamped_red = clamp_color(red);
@@ -54,6 +61,11 @@ static Bounds clip(int x, int y, int width, int height) {
 void crumb_fill_rect(int x, int y, int width, int height, int red, int green, int blue) {
     const Bounds bounds = clip(x, y, width, height);
     const unsigned char r = clamp_color(red), g = clamp_color(green), b = clamp_color(blue);
+#ifdef CRUMB_GFX
+    crumb_gfx_rect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+                   r, g, b, 255);
+    return;
+#endif
     for (int row = bounds.top; row < bounds.bottom; ++row) {
         for (int col = bounds.left; col < bounds.right; ++col) {
             write_pixel(col, row, r, g, b);
@@ -71,6 +83,11 @@ void crumb_blend_rect(int x, int y, int width, int height, int red, int green, i
         return;
     }
     const Bounds bounds = clip(x, y, width, height);
+#ifdef CRUMB_GFX
+    crumb_gfx_rect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+                   clamp_color(red), clamp_color(green), clamp_color(blue), alpha);
+    return;
+#endif
     const int channels[] = {clamp_color(red), clamp_color(green), clamp_color(blue)};
     for (int row = bounds.top; row < bounds.bottom; ++row) {
         unsigned char *pixel =
@@ -90,8 +107,13 @@ int crumb_read_rgb(int x, int y) {
         return 0;
     }
     const unsigned char *pixel =
-        pixels + y * CRUMB_FRAMEBUFFER_STRIDE + x * CRUMB_FRAMEBUFFER_CHANNELS;
+        crumb_framebuffer_pixels() + y * CRUMB_FRAMEBUFFER_STRIDE + x * CRUMB_FRAMEBUFFER_CHANNELS;
     return (pixel[0] << 16) | (pixel[1] << 8) | pixel[2];
 }
 
-const unsigned char *crumb_framebuffer_pixels(void) { return pixels; }
+const unsigned char *crumb_framebuffer_pixels(void) {
+#ifdef CRUMB_GFX
+    crumb_gfx_read(pixels);
+#endif
+    return pixels;
+}

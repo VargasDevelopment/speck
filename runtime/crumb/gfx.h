@@ -41,6 +41,8 @@ struct crumb_shader_desc {
     uint32_t global_count;
     uint32_t globals_size;
     uint32_t params_size;
+    /* 1 for a self-sample, 0 if safe, -1 for pixel-dependent handles. */
+    int32_t (*feedback)(int32_t target, const void *params, const void *globals);
 };
 
 /* All five symbols exist in every program. Counts are zero without images or shaders. */
