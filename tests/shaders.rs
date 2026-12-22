@@ -68,7 +68,7 @@ fn channel(i:i32,k:i32) -> vec3 {
     return vec3(0.0)
 }
 shader first(p: vec2, flag: bool, c: vec3, i: i32, k:i32) -> vec4 {
-    if flag { return vec4(channel(i,k) + c,1.0) }
+    if flag && image_size(TARGET).x == 8.0 { return vec4(channel(i,k) + c,1.0) }
     return vec4(0.0)
 }
 fn read_image(image:i32, p:vec2)->vec4 {

@@ -113,17 +113,24 @@ pub(super) fn emit(checked: &CheckedProgram) -> String {
     }
     let p = checked.ast();
     let mut out = PREAMBLE.replace("spk_count", &p.images.len().to_string());
+    // The active render target is unbound in the texture array.
+    out.push_str("inline float2 spk_image_size(SpkImages, int i) { switch(i) {\n");
     writeln!(
         out,
-        "inline float2 spk_image_size(SpkImages img,int i) {{
-        if(i==-1) return float2({},{});
-        return i<0 || i>={} ? float2(0) : float2(img[i].get_width(),img[i].get_height());
-    }}",
+        "case -1: return float2({},{});",
         p.resolution.width(),
-        p.resolution.height(),
-        p.images.len()
+        p.resolution.height()
     )
     .unwrap();
+    for (i, image) in p.images.iter().enumerate() {
+        writeln!(
+            out,
+            "case {i}: return float2({},{});",
+            image.width, image.height
+        )
+        .unwrap();
+    }
+    out.push_str("default: return float2(0); } }\n");
     let mut seen = HashSet::new();
     let mut used = HashSet::new();
     for shader in &analysis.shaders {
