@@ -442,7 +442,11 @@ fn validate_block_types(
             StmtKind::For { body, .. } => {
                 validate_block_types(body, structs, diagnostics);
             }
-            StmtKind::Assign { .. } | StmtKind::Expr(_) | StmtKind::Return(_) => {}
+            StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Assign { .. }
+            | StmtKind::Expr(_)
+            | StmtKind::Return(_) => {}
         }
     }
 }
@@ -614,6 +618,7 @@ struct FunctionChecker<'a> {
     structs: &'a HashMap<String, StructDecl>,
     functions: &'a HashMap<String, Signature>,
     return_type: ReturnType,
+    loop_depth: usize,
     scopes: Vec<HashMap<String, Binding>>,
     diagnostics: &'a mut Vec<Diagnostic>,
 }
@@ -642,6 +647,7 @@ impl<'a> FunctionChecker<'a> {
             structs,
             functions,
             return_type,
+            loop_depth: 0,
             scopes: vec![HashMap::new()],
             diagnostics,
         }
@@ -805,7 +811,9 @@ impl<'a> FunctionChecker<'a> {
             }
             StmtKind::While { condition, body } => {
                 self.require_bool(condition, "`while` condition");
+                self.loop_depth += 1;
                 self.check_nested_block(body);
+                self.loop_depth -= 1;
             }
             StmtKind::For {
                 name,
@@ -839,8 +847,18 @@ impl<'a> FunctionChecker<'a> {
                         mutability: Mutability::LoopVariable,
                     },
                 )]));
+                self.loop_depth += 1;
                 self.check_statements(body);
+                self.loop_depth -= 1;
                 self.scopes.pop();
+            }
+            StmtKind::Break | StmtKind::Continue => {
+                if self.loop_depth == 0 {
+                    self.error(
+                        "`break` and `continue` require an enclosing loop",
+                        statement.span,
+                    );
+                }
             }
             StmtKind::Return(value) => match (self.return_type.clone(), value) {
                 (ReturnType::Void, None) => {}

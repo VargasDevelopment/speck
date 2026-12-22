@@ -527,6 +527,18 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+        if self.at(&TokenKind::Break) || self.at(&TokenKind::Continue) {
+            let token = self.advance();
+            self.optional_semicolon();
+            return Ok(Stmt {
+                kind: if token.kind == TokenKind::Break {
+                    StmtKind::Break
+                } else {
+                    StmtKind::Continue
+                },
+                span: token.span,
+            });
+        }
         if self.at(&TokenKind::Let) {
             return self.let_statement();
         }
@@ -602,8 +614,14 @@ impl Parser {
         let condition = self.expression()?;
         let (then_block, then_end) = self.block()?;
         let (else_block, end) = if self.take(&TokenKind::Else) {
-            let (block, block_end) = self.block()?;
-            (Some(block), block_end)
+            if self.at(&TokenKind::If) {
+                let nested = self.nested(Self::if_statement)?;
+                let end = nested.span;
+                (Some(vec![nested]), end)
+            } else {
+                let (block, block_end) = self.block()?;
+                (Some(block), block_end)
+            }
         } else {
             (None, then_end)
         };

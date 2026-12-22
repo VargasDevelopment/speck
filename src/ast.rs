@@ -251,6 +251,8 @@ pub enum StmtKind {
         upper: Expr,
         body: Block,
     },
+    Break,
+    Continue,
     Return(Option<Expr>),
 }
 

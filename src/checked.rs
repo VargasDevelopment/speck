@@ -47,6 +47,16 @@ pub struct CheckedProgram {
 }
 
 impl CheckedProgram {
+    /// Read-only symbols linked by the native toolchain, before platform decoration.
+    pub fn asset_blobs(&self) -> impl Iterator<Item = (String, &[u8])> {
+        self.ast.sounds.iter().map(|sound| {
+            (
+                format!("spk_sound_asset_{}", sound.handle),
+                sound.pcm.as_slice(),
+            )
+        })
+    }
+
     /// Source text and dependency paths used by this checked compilation.
     pub fn sources(&self) -> &SourceMap {
         &self.sources

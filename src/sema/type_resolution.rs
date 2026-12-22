@@ -291,7 +291,11 @@ fn resolve_block_types(
             StmtKind::For { body, .. } => {
                 resolve_block_types(body, evaluator, diagnostics);
             }
-            StmtKind::Assign { .. } | StmtKind::Expr(_) | StmtKind::Return(_) => {}
+            StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Assign { .. }
+            | StmtKind::Expr(_)
+            | StmtKind::Return(_) => {}
         }
     }
 }

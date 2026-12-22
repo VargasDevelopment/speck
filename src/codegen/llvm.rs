@@ -286,6 +286,7 @@ struct FunctionEmitter<'a> {
     next_temp: usize,
     next_label: usize,
     current_block: String,
+    loops: Vec<(String, String)>,
     terminated: bool,
 }
 
@@ -310,6 +311,7 @@ impl<'a> FunctionEmitter<'a> {
             next_temp: 0,
             next_label: 0,
             current_block: "entry".into(),
+            loops: Vec::new(),
             terminated: false,
         }
     }
@@ -457,6 +459,15 @@ impl<'a> FunctionEmitter<'a> {
                 body,
                 ..
             } => self.for_statement(name, lower, upper, body),
+            StmtKind::Break | StmtKind::Continue => {
+                let (end, step) = self.loops.last().unwrap();
+                let destination = if matches!(statement.kind, StmtKind::Break) {
+                    end
+                } else {
+                    step
+                };
+                self.terminate(format!("br label %{destination}"));
+            }
             StmtKind::Return(value) => {
                 if let Some(value) = value {
                     let expected = self
@@ -536,7 +547,10 @@ impl<'a> FunctionEmitter<'a> {
         ));
 
         self.place_label(&body_label);
+        self.loops
+            .push((end_label.clone(), condition_label.clone()));
         self.nested_block(body);
+        self.loops.pop();
         if !self.terminated {
             self.terminate(format!("br label %{condition_label}"));
         }
@@ -575,9 +589,16 @@ impl<'a> FunctionEmitter<'a> {
                 pointer: pointer.clone(),
             },
         )]));
+        let step = format!("{body_label}_step");
+        self.loops.push((end_label.clone(), step.clone()));
         self.statements(body);
+        self.loops.pop();
         self.scopes.pop();
         if !self.terminated {
+            self.terminate(format!("br label %{step}"));
+        }
+        self.place_label(&step);
+        {
             let current = self.temp();
             self.instruction(format!("{current} = load i32, ptr {pointer}"));
             let next = self.temp();

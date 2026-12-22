@@ -247,6 +247,7 @@ impl Resolver<'_> {
                     self.statements(body);
                     self.scopes.pop();
                 }
+                StmtKind::Continue | StmtKind::Break => {}
                 StmtKind::Return(expr) => {
                     if let Some(expr) = expr {
                         self.expression(expr);
