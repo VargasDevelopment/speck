@@ -20,6 +20,10 @@ const FILES: &[(&str, &[u8])] = &[
         "audio_mix.h",
         include_bytes!("../runtime/crumb/audio_mix.h"),
     ),
+    (
+        "present_pad.m",
+        include_bytes!("../runtime/crumb/present_pad.m"),
+    ),
     ("crumb.c", include_bytes!("../runtime/crumb/crumb.c")),
     ("crumb.h", include_bytes!("../runtime/crumb/crumb.h")),
     ("keys.def", include_bytes!("../runtime/crumb/keys.def")),

@@ -274,7 +274,7 @@ impl Presenter {
             Self::Ppm => &[],
             Self::Replay => &["-DCRUMB_REPLAY=1"],
             Self::DevelopmentStream => &["-DCRUMB_DEVELOPMENT=1", "-DCRUMB_PACED=1"],
-            Self::Cocoa => &["-DCRUMB_COCOA=1", "-DCRUMB_PACED=1"],
+            Self::Cocoa => &["-DCRUMB_COCOA=1", "-DCRUMB_DISPLAY_LINK=1"],
         }
     }
 
@@ -388,7 +388,7 @@ fn build_with_presenter(
     let llvm_validation =
         validate_and_compile_ir(environment, &llvm_path, &bitcode_path, &object_path)?;
     let resolution = program.ast().resolution;
-    let features = Features::detect(environment.target, presenter, llvm_ir);
+    let features = Features::detect(environment.target, presenter, program);
     let mut crumb_objects =
         compile_runtime(environment, &build_dir, presenter, resolution, features)?;
     if let Some(object) = compile_assets(environment, &build_dir, &output_name, program)? {
@@ -609,21 +609,24 @@ struct Features {
     pads: bool,
 }
 impl Features {
-    fn detect(target: HostTarget, presenter: Presenter, ir: &str) -> Self {
-        let shaders = ir.lines().any(|line| {
-            line.strip_prefix("@spk_shader_count = constant i32 ")
-                .is_some_and(|count| !count.starts_with('0'))
-        });
-        let calls = |name: &str| {
-            ir.lines()
-                .any(|line| line.contains("call ") && line.contains(name))
-        };
+    fn detect(target: HostTarget, presenter: Presenter, program: &crate::CheckedProgram) -> Self {
+        let shaders = !program.analysis.shaders.is_empty();
+        let calls = program.analysis.facts.iter().flat_map(|facts| &facts.calls);
+        let mut image_size = false;
+        let mut pads = false;
+        for (name, ..) in calls {
+            match name.as_str() {
+                "image_size" => image_size = true,
+                "pad_down" | "pad_pressed" | "pad_released" | "pad_axis" | "pad_connected"
+                | "rumble" => pads = true,
+                _ => {}
+            }
+        }
         Self {
             shaders,
-            image_size: calls("@crumb_image_size("),
+            image_size,
             metal: shaders && target == HostTarget::MacOsArm64,
-            pads: presenter == Presenter::Cocoa
-                && (calls("@crumb_pad_") || calls("@crumb_rumble(")),
+            pads: presenter == Presenter::Cocoa && pads,
         }
     }
 }
@@ -656,7 +659,8 @@ fn compile_runtime(
         );
     let sources = sources
         .chain((features.shaders || features.image_size).then_some("gfx_cpu.c"))
-        .chain(features.metal.then_some("gfx_metal.m"));
+        .chain(features.metal.then_some("gfx_metal.m"))
+        .chain(features.pads.then_some("present_pad.m"));
     let mut jobs = Vec::new();
     let mut objects = Vec::new();
     for source_name in sources {
@@ -700,7 +704,7 @@ fn compile_runtime(
         if features.pads {
             args.push("-DCRUMB_PADS".into());
         }
-        if source_name == "gfx_metal.m" {
+        if matches!(source_name, "gfx_metal.m" | "present_pad.m") {
             args.push("-fobjc-arc".into());
         }
         if source_name == presenter.source() {
@@ -1047,7 +1051,7 @@ mod tests {
         );
         assert_eq!(
             Presenter::Cocoa.compile_definitions(),
-            ["-DCRUMB_COCOA=1", "-DCRUMB_PACED=1"]
+            ["-DCRUMB_COCOA=1", "-DCRUMB_DISPLAY_LINK=1"]
         );
         assert_eq!(
             Presenter::Cocoa.link_args(),

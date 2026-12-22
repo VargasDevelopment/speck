@@ -31,5 +31,6 @@ void crumb_metal_present(CAMetalLayer *layer);
 #endif
 #endif
 
+void crumb_poll_pad(bool active);
 void crumb_input_pad(bool connected, uint16_t buttons, const float axes[6]);
 #endif
