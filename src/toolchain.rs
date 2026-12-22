@@ -234,15 +234,6 @@ enum Presenter {
 }
 
 impl Presenter {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Ppm => "ppm",
-            Self::Replay => "replay",
-            Self::DevelopmentStream => "stream",
-            Self::Cocoa => "cocoa",
-        }
-    }
-
     const fn source(self) -> &'static str {
         match self {
             Self::Ppm | Self::Replay => "present_ppm.c",
@@ -389,8 +380,14 @@ fn build_with_presenter(
         validate_and_compile_ir(environment, &llvm_path, &bitcode_path, &object_path)?;
     let resolution = program.ast().resolution;
     let features = Features::detect(environment.target, presenter, program);
-    let mut crumb_objects =
-        compile_runtime(environment, &build_dir, presenter, resolution, features)?;
+    let mut crumb_objects = compile_runtime(
+        environment,
+        &build_dir,
+        &output_name,
+        presenter,
+        resolution,
+        features,
+    )?;
     if let Some(object) = compile_assets(environment, &build_dir, &output_name, program)? {
         crumb_objects.push(object);
     }
@@ -634,6 +631,7 @@ impl Features {
 fn compile_runtime(
     environment: &BuildEnvironment,
     build_dir: &Path,
+    output_name: &str,
     presenter: Presenter,
     resolution: Resolution,
     features: Features,
@@ -669,9 +667,9 @@ fn compile_runtime(
             .trim_end_matches(".c")
             .trim_end_matches(".m")
             .replace(['/', '\\'], "_");
+        // Programs built side by side compile the runtime with different switches.
         let object = build_dir.join(format!(
-            "crumb_{}_{object_stem}.{}",
-            presenter.name(),
+            "{output_name}_crumb_{object_stem}.{}",
             environment.target.object_extension()
         ));
         let mut args = environment.target_args();
@@ -1024,7 +1022,10 @@ mod tests {
     fn presenter_selection_keeps_stream_code_out_of_normal_builds() {
         assert_eq!(Presenter::Ppm.source(), "present_ppm.c");
         assert_eq!(Presenter::DevelopmentStream.source(), "present_stream.c");
-        assert_ne!(Presenter::Ppm.name(), Presenter::DevelopmentStream.name());
+        assert_ne!(
+            Presenter::Ppm.output_suffix(),
+            Presenter::DevelopmentStream.output_suffix()
+        );
         assert!(Presenter::Ppm.compile_definitions().is_empty());
         assert!(Presenter::Ppm.link_args().is_empty());
     }

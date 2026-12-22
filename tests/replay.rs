@@ -158,3 +158,33 @@ fn a_game_that_quits_in_start_has_no_frame_to_publish() {
     );
     assert_eq!(fs::read(build.join("frame.ppm")).unwrap(), b"prior capture");
 }
+
+#[test]
+fn programs_built_side_by_side_keep_their_own_runtime() {
+    let work = support::workspace();
+    fs::write(work.path().join("keys"), "1\n").unwrap();
+    let plain = "draw { clear_rgb(9, 0, 0) }";
+    let drawn = "shader fill(p: vec2) -> vec4 { return vec4(p, 0.0, 1.0) } draw { fill(SCREEN, vec4(0.0, 0.0, 8.0, 8.0), 0) }";
+    let programs = [plain, drawn, plain, drawn, plain, drawn];
+    std::thread::scope(|scope| {
+        for (i, draw) in programs.into_iter().enumerate() {
+            let directory = work.path();
+            scope.spawn(move || {
+                let name = format!("test{i}.spk");
+                fs::write(
+                    directory.join(&name),
+                    format!(
+                        "game \"Side {i}\" resolution(8, 8) start {{}} update(dt: f32) {{}} {draw}"
+                    ),
+                )
+                .unwrap();
+                let output = support::run(
+                    Command::new(env!("CARGO_BIN_EXE_speck"))
+                        .current_dir(directory)
+                        .args(["replay", &name, "keys"]),
+                );
+                support::assert_success(&name, &output);
+            });
+        }
+    });
+}
