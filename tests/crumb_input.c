@@ -54,6 +54,23 @@ int main(void) {
     assert(!crumb_key_pressed(CRUMB_KEY_COUNT));
     assert(!crumb_key_released(999));
 
+    crumb_input_set_mouse(0, true);
+    crumb_input_set_mouse(0, false);
+    assert(crumb_mouse_pressed(0) && !crumb_mouse_down(0));
+    crumb_input_set_mouse(2, true);
+    crumb_input_begin_frame();
+    crumb_input_set_mouse(2, true);
+    assert(!crumb_mouse_pressed(0));
+    assert(crumb_mouse_down(2) && !crumb_mouse_pressed(2));
+    crumb_input_set_mouse(3, true);
+    assert(!crumb_mouse_down(3) && !crumb_mouse_pressed(-1));
+
+    assert(crumb_cursor_visible(false) && !crumb_cursor_visible(true));
+    crumb_show_cursor(false);
+    assert(!crumb_cursor_visible(false));
+    crumb_show_cursor(true);
+    assert(crumb_cursor_visible(true));
+
     assert(!crumb_quit_requested());
     crumb_request_quit();
     assert(crumb_quit_requested());

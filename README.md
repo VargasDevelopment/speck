@@ -11,14 +11,14 @@ code, and linked with CRuMB.
 **CRuMB — Compact Runtime for ultra-Minimal Binaries.**
 
 CRuMB is Speck's narrow C ABI platform layer. It owns startup, the frame loop,
-the frame delta, a configurable RGB software framebuffer (320x180 by default), portable digital-key
+the frame delta, a configurable RGB software framebuffer (320x180 by default), portable input
 state, debug output, and shutdown. Its normal headless build runs five
 deterministic input-free frames and writes a PPM. A development-only presenter
 can instead stream complete frames and receive keyboard transitions through the
 Speck compiler's small browser server. On macOS ARM64, a native Cocoa presenter
-displays the same framebuffer and translates keyboard events in a resizable
-window. CRuMB remains independent of SDL, Raylib, GLFW, and other game
-frameworks.
+displays the same framebuffer and supports keyboard, mouse and controller
+input in a resizable window. CRuMB remains independent of SDL, Raylib, GLFW,
+and other game frameworks.
 
 LLVM and the Speck compiler are development-time tools. They are not intended
 to ship with a compiled game; the build output is a native executable linked
@@ -130,8 +130,11 @@ windowed executable on macOS ARM64 without launching it or embedding development
 source paths. The window uses the game title. `speck run` uses the same output
 name and rebuilds with diagnostics before launching.
 
-[`speck replay`](docs/replay.md) captures the last frame of a keyboard script.
-Replay builds use fresh temporary saves, independently of player records.
+[`speck replay`](docs/replay.md) captures the last frame of a keyboard,
+mouse or controller script.
+Add `--video PATH` to record every frame and `--audio PATH` to render synchronized
+mono audio through CRuMB. Replay builds use fresh temporary saves, independently
+of player records.
 
 The framebuffer example writes the final headless frame to `build/frame.ppm`.
 The original moving-rectangle example verifies browser and native presentation.
@@ -168,6 +171,12 @@ constants cover the ordinary physical keyboard (see the [keyboard reference](doc
 Games select their bindings using these names; AppKit key codes, browser `KeyboardEvent.code`,
 HTTP, TCP, and presenter events remain below the Speck/CRuMB boundary.
 
+Try `speck run examples/mouse.spk` on macOS to aim a crosshair and click
+to place a marker. [Mouse input](docs/language.md#mouse-input) includes
+`mouse_x()`, `mouse_y()`, `mouse_down(button)`, `mouse_pressed(button)`
+and `show_cursor(visible)`. Native games and replay also support
+[controllers](docs/language.md#controllers).
+
 `tone(frequency, seconds, volume)` and `noise(seconds, volume)` provide short
 procedural effects in native macOS runs. PPM and browser development stay
 silent. Try `speck run examples/audio_feedback.spk` and press W, A, or D.
@@ -195,7 +204,7 @@ recursively for allocation-free level data. A narrow `for i in lower..upper`
 statement provides exclusive, unit-step `i32` iteration without range objects
 or iterator protocols. Physical keyboard input covers letters, digits, punctuation, navigation,
 function keys, keypad keys, and sided modifiers. Games choose their bindings
-using `KEY_*` constants. There is no mouse, controller, or text-entry API. The software
+using `KEY_*` constants. There is no text-entry API. The software
 framebuffer supports clearing, opaque rectangles and alpha-blended rectangles.
 Quoted character data and zero-filled buffers use [fixed arrays](docs/language.md#compact-array-literals). The Cocoa presenter is a
 minimal macOS display/input path, and the browser viewer remains remote

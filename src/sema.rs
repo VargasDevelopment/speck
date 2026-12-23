@@ -1999,6 +1999,10 @@ const KEY_W: i32 = 100
 let KEY_A: i32 = 1
 fn KEY_S() -> void {}
 start {
+    mouse_down(false)
+    mouse_pressed()
+    mouse_x(1)
+    show_cursor(1)
     key_down(true)
     key_pressed()
     key_released(KEY_D, KEY_W)
@@ -2008,6 +2012,17 @@ update(dt: f32) {}
 draw {}
 "#,
         );
+        for expected in [
+            "argument 1 to `mouse_down` expects `i32`, but found `bool`",
+            "function `mouse_pressed` expects 1 argument(s), but received 0",
+            "function `mouse_x` expects 0 argument(s), but received 1",
+            "argument 1 to `show_cursor` expects `bool`, but found `i32`",
+        ] {
+            assert!(
+                errors.iter().any(|e| e.message.contains(expected)),
+                "{expected}"
+            );
+        }
         assert!(errors.iter().any(|error| {
             error
                 .message

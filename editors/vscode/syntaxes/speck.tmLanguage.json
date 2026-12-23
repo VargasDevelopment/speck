@@ -250,11 +250,11 @@
       "name": "constant.language.boolean.speck"
     },
     "builtins": {
-      "match": "(?<![A-Za-z0-9_])(?:load_i32|save_i32|tone|noise|sound_play|sound_pause|sound_resume|sound_stop|sound_position|sound_seek|abs|floor|ceil|fract|sin|cos|tan|exp|exp2|log|sqrt|sign|saturate|min|max|pow|mod|step|mix|clamp|smoothstep|dot|length|distance|normalize|cross|atan2|sample|sample_repeat|texel|image_size|pad_down|pad_pressed|pad_released|pad_axis|pad_connected|rumble|play|channel_play|channel_stop|channel_volume|channel_lowpass|channel_position|master_volume|blend_rect|read_rgb|print_i32|debug_frame|clear_rgb|fill_rect|key_down|key_pressed|key_released|quit)(?![A-Za-z0-9_])(?=\\s*\\()",
+      "match": "(?<![A-Za-z0-9_])(?:load_i32|save_i32|tone|noise|sound_play|sound_pause|sound_resume|sound_stop|sound_position|sound_seek|abs|floor|ceil|fract|sin|cos|tan|exp|exp2|log|sqrt|sign|saturate|min|max|pow|mod|step|mix|clamp|smoothstep|dot|length|distance|normalize|cross|atan2|sample|sample_repeat|texel|image_size|pad_down|pad_pressed|pad_released|pad_axis|pad_connected|rumble|play|channel_play|channel_stop|channel_volume|channel_lowpass|channel_position|master_volume|blend_rect|read_rgb|print_i32|debug_frame|clear_rgb|fill_rect|key_down|key_pressed|key_released|mouse_x|mouse_y|mouse_down|mouse_pressed|show_cursor|quit)(?![A-Za-z0-9_])(?=\\s*\\()",
       "name": "support.function.speck"
     },
     "constants": {
-      "match": "(?<![A-Za-z0-9_])(?:(?:KEY|PAD|BLEND)_[A-Z0-9_]+|SCREEN|FRAMEBUFFER_WIDTH|FRAMEBUFFER_HEIGHT)(?![A-Za-z0-9_])",
+      "match": "(?<![A-Za-z0-9_])(?:(?:KEY|MOUSE|PAD|BLEND)_[A-Z0-9_]+|SCREEN|FRAMEBUFFER_WIDTH|FRAMEBUFFER_HEIGHT)(?![A-Za-z0-9_])",
       "name": "support.constant.speck"
     },
     "numbers": {

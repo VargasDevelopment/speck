@@ -1,4 +1,4 @@
-# Replaying keyboard and controller input
+# Replaying keyboard, mouse and controller input
 
 `speck replay <game.spk> <keys>` runs a finite series of input states
 through a game and saves the last frame to `build/frame.ppm`. This works on
@@ -35,6 +35,26 @@ the game's update. For example, `5 KEY_W` followed by `1 KEY_W KEY_SPACE`
 keeps W down for six frames, presses W once, and presses Space on frame six.
 A new press needs at least one frame with that key up. Two transitions of
 the same key inside one frame cannot be expressed.
+
+## Mouse
+
+```text
+1 MOUSE_X=120.5 MOUSE_Y=64 MOUSE_LEFT
+3 MOUSE_X=132 MOUSE_LEFT KEY_W
+1
+```
+
+The first row presses the left button at (120.5, 64). The next three
+frames hold it at (132, 64) alongside W. The last frame releases both
+and keeps the pointer at (132, 64).
+
+`MOUSE_X` and `MOUSE_Y` take finite `f32` values in [game screen
+coordinates](language.md#mouse-input), including positions outside the
+image. Each starts at zero and keeps its last value when omitted.
+List every held button on each row using `MOUSE_LEFT`, `MOUSE_RIGHT`
+and `MOUSE_MIDDLE`. As with keys, a one-frame click is a row of one
+frame followed by a row without the button. Mouse fields do not connect
+a controller.
 
 ## Saves, controllers and screenshots
 

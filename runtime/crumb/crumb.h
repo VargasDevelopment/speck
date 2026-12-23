@@ -50,6 +50,11 @@ void crumb_blend_rect(int x, int y, int width, int height, int red, int green, i
 bool crumb_key_down(int key);
 bool crumb_key_pressed(int key);
 bool crumb_key_released(int key);
+float crumb_mouse_x(void);
+float crumb_mouse_y(void);
+bool crumb_mouse_down(int button);
+bool crumb_mouse_pressed(int button);
+void crumb_show_cursor(bool visible);
 void crumb_request_quit(void);
 const unsigned char *crumb_framebuffer_pixels(void);
 void crumb_shutdown(void);

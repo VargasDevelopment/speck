@@ -54,12 +54,58 @@ draw { clear_rgb(frame, held, 255) }
 }
 
 #[test]
+fn mouse_replay_keeps_position_and_delivers_one_press_per_hold() {
+    let work = support::workspace();
+    fs::write(
+        work.path().join("keys"),
+        "1
+2 MOUSE_X=2.5 MOUSE_Y=-1 MOUSE_LEFT
+1 MOUSE_LEFT MOUSE_RIGHT MOUSE_Y=3
+1 MOUSE_MIDDLE
+1
+",
+    )
+    .unwrap();
+    fs::write(
+        work.path().join("test.spk"),
+        r#"game "Mouse" resolution(1, 1)
+start { show_cursor(false) }
+update(dt: f32) {}
+draw {
+    let buttons: i32 = 0
+    if mouse_down(MOUSE_LEFT) { buttons += 1 }
+    if mouse_pressed(MOUSE_LEFT) { buttons += 2 }
+    if mouse_pressed(MOUSE_RIGHT) { buttons += 4 }
+    if mouse_pressed(MOUSE_MIDDLE) { buttons += 8 }
+    if pad_connected() { buttons += 16 }
+    clear_rgb(i32(mouse_x() * 2.0), i32(mouse_y()) + 1, buttons)
+}
+"#,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let output = support::run(
+            Command::new(env!("CARGO_BIN_EXE_speck"))
+                .current_dir(work.path())
+                .args(["replay", "test.spk", "keys", "--video", "frames"]),
+        );
+        support::assert_success("mouse replay", &output);
+        assert_eq!(
+            fs::read(work.path().join("frames")).unwrap(),
+            [0, 1, 0, 5, 0, 3, 5, 0, 1, 5, 4, 5, 5, 4, 8, 5, 4, 0]
+        );
+    }
+}
+
+#[test]
 fn replay_rejects_invalid_scripts_before_building() {
     let work = support::workspace();
     for (script, reason) in [
         ("# empty", "no replay frames"),
         ("1\n0 KEY_A", "keys:2:"),
         ("1 KEY_LT", "unknown key"),
+        ("1 MOUSE_X=NaN", "finite mouse coordinate"),
+        ("1 MOUSE_Y=1e99", "finite mouse coordinate"),
         ("216000\n1", "exceeds"),
     ] {
         fs::write(work.path().join("keys"), script).unwrap();

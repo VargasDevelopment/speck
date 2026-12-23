@@ -28,7 +28,8 @@ every project. New features should earn their place through real programs.
   bounds and integer arithmetic failures identify their Speck source locations.
 - **Native execution.** Linux x86-64 and macOS ARM64 builds share framebuffer and
   keyboard contracts across deterministic PPM, browser development, and Cocoa
-  presentation. Compiler installations carry their CRuMB sources, and process
+  presentation. Native macOS games and replay also support mouse and controller
+  input. Compiler installations carry their CRuMB sources, and process
   shutdown and compiler robustness have dedicated regression coverage.
 
 ## Evidence from games and sketches

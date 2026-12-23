@@ -752,6 +752,32 @@ arguments are `f32`. Only `channel_position` returns a value. Using any of
 these functions or declaring a stereo sound selects stereo output in native
 playback and replay. Other programs retain mono output.
 
+## Mouse input
+
+- `mouse_x() -> f32` and `mouse_y() -> f32` return the pointer position in
+  screen pixels. The origin is the top left of the game image. X increases
+  rightward and Y downward. Coordinates can be fractional. They stay in the
+  game's units across window sizes and Retina scales. Points in the black
+  bars or outside the window can fall outside the framebuffer.
+- `mouse_down(button: i32) -> bool` reports whether a button is held.
+  `mouse_pressed(button: i32) -> bool` reports a press in this frame, even if
+  the button was released before the update. Use the predefined `i32`
+  constants `MOUSE_LEFT` (0), `MOUSE_RIGHT` (1) and `MOUSE_MIDDLE` (2).
+  Both queries return false for other IDs.
+- `show_cursor(visible: bool) -> void` sets system cursor visibility over
+  the focused window's content. The default is visible in a window and
+  hidden in full screen. Losing focus, leaving the content area or exiting
+  restores the system cursor. The setting applies again on return.
+
+Native macOS games sample the pointer before each focused update. Compare
+with the previous frame's coordinates to detect movement. Losing focus
+releases held buttons. A click that activates the window does not press a
+game button. See [mouse.spk](../examples/mouse.spk) for a custom crosshair.
+
+[Replay](replay.md#mouse) supplies mouse input on both hosts. The browser
+viewer and ordinary headless builds report `(0, 0)` and all buttons up.
+Cursor visibility has no effect outside the native window.
+
 ## Digital keyboard input and shutdown
 
 The presenter-independent input built-ins are:

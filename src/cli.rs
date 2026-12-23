@@ -476,7 +476,7 @@ fn display_path(path: &Path) -> PathBuf {
 
 fn print_help() {
     println!(
-        "Speck — a tiny language for tiny games.\n\nUsage:\n  speck check <game.spk>\n  speck build <game.spk> [--native]\n  speck replay <game.spk> <keys> [--video PATH] [--audio PATH]\n  speck dev <game.spk> [--watch] [--bind IP] [--port PORT] [--frames COUNT]\n  speck run <game.spk> [--frames COUNT]\n\nCommands:\n  check    Check source without native tools or build artifacts\n  build    Build a headless game or a standalone macOS window with --native\n  replay   Play a keyboard script, capture the final frame and optionally stream raw A/V\n  dev      Run a native game with the development browser presenter\n  run      Build and run a game with the native macOS Cocoa presenter"
+        "Speck — a tiny language for tiny games.\n\nUsage:\n  speck check <game.spk>\n  speck build <game.spk> [--native]\n  speck replay <game.spk> <keys> [--video PATH] [--audio PATH]\n  speck dev <game.spk> [--watch] [--bind IP] [--port PORT] [--frames COUNT]\n  speck run <game.spk> [--frames COUNT]\n\nCommands:\n  check    Check source without native tools or build artifacts\n  build    Build a headless game or a standalone macOS window with --native\n  replay   Play an input script, capture the final frame and optionally stream raw A/V\n  dev      Run a native game with the development browser presenter\n  run      Build and run a game with the native macOS Cocoa presenter"
     );
 }
 

@@ -153,6 +153,36 @@ pub const FUNCTIONS: &[BuiltinFunction] = &[
         llvm_symbol: "@crumb_key_released",
     },
     BuiltinFunction {
+        name: "mouse_x",
+        params: &[],
+        return_type: ReturnType::Value(ValueType::F32),
+        llvm_symbol: "@crumb_mouse_x",
+    },
+    BuiltinFunction {
+        name: "mouse_y",
+        params: &[],
+        return_type: ReturnType::Value(ValueType::F32),
+        llvm_symbol: "@crumb_mouse_y",
+    },
+    BuiltinFunction {
+        name: "mouse_down",
+        params: &[ValueType::I32],
+        return_type: ReturnType::Value(ValueType::Bool),
+        llvm_symbol: "@crumb_mouse_down",
+    },
+    BuiltinFunction {
+        name: "mouse_pressed",
+        params: &[ValueType::I32],
+        return_type: ReturnType::Value(ValueType::Bool),
+        llvm_symbol: "@crumb_mouse_pressed",
+    },
+    BuiltinFunction {
+        name: "show_cursor",
+        params: &[ValueType::Bool],
+        return_type: ReturnType::Void,
+        llvm_symbol: "@crumb_show_cursor",
+    },
+    BuiltinFunction {
         name: "quit",
         params: &[],
         return_type: ReturnType::Void,
@@ -248,6 +278,9 @@ pub const FUNCTIONS: &[BuiltinFunction] = &[
     },
 ];
 
+pub(crate) const MOUSE_BUTTONS: [(&str, i32); 3] =
+    [("MOUSE_LEFT", 0), ("MOUSE_RIGHT", 1), ("MOUSE_MIDDLE", 2)];
+
 const ENGINE_CONSTANTS: &[(&str, i32)] = &[
     ("SCREEN", -1),
     ("BLEND_NONE", 0),
@@ -291,6 +324,7 @@ pub fn constants(
         .chain(
             ENGINE_CONSTANTS
                 .iter()
+                .chain(&MOUSE_BUTTONS)
                 .map(|&(name, n)| PredefinedConstant {
                     name,
                     value: ConstantValue::I32(n),

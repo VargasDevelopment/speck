@@ -305,11 +305,10 @@ void crumb_metal_present(CAMetalLayer *layer) {
         return;
     begin();
     endPass();
-    double w = drawable.texture.width, h = drawable.texture.height;
-    double scale = fmin(w / screen.width, h / screen.height);
-    double dw = screen.width * scale, dh = screen.height * scale;
+    CGSize size = CGSizeMake(drawable.texture.width, drawable.texture.height);
+    CGRect rect = crumb_display_rect(size, CRUMB_METAL_VIEWPORT);
     id<MTLRenderCommandEncoder> e = pass(drawable.texture, MTLLoadActionClear, 1);
-    [e setViewport:(MTLViewport){(w - dw) / 2, (h - dh) / 2, dw, dh, 0, 1}];
+    [e setViewport:(MTLViewport){rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, 0, 1}];
     [e setRenderPipelineState:displayPipeline];
     [e setFragmentTexture:screen atIndex:0];
     [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];

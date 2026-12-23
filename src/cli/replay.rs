@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::builtins::MOUSE_BUTTONS;
 use crate::keyboard::KEYS;
 use crate::runtime_sources::ScratchDir;
 
@@ -33,6 +34,7 @@ pub(super) struct Tape {
     saves: [Option<i32>; 16],
     shots: Vec<(u32, String)>,
     pad: bool,
+    pointer: [f32; 2],
     frames: u32,
     runs: Vec<u8>,
 }
@@ -110,7 +112,21 @@ impl Tape {
         let mut keys = [0u8; KEYS.len()];
         let mut buttons = 0u16;
         let mut axes = [0f32; 6];
+        let mut mouse = 0u8;
         for name in fields {
+            if let Some(&(_, button)) = MOUSE_BUTTONS.iter().find(|&&(b, _)| b == name) {
+                mouse |= 1 << button;
+                continue;
+            }
+            if let Some((axis @ ("MOUSE_X" | "MOUSE_Y"), value)) = name.split_once('=') {
+                let index = if axis == "MOUSE_X" { 0 } else { 1 };
+                self.pointer[index] = value
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| format!("expected finite mouse coordinate, found `{name}`"))?;
+                continue;
+            }
             if let Some(index) = BUTTONS.iter().position(|&b| b == name) {
                 self.pad = true;
                 buttons |= 1 << index;
@@ -145,6 +161,10 @@ impl Tape {
         for axis in axes {
             self.runs.extend(axis.to_ne_bytes());
         }
+        for coordinate in self.pointer {
+            self.runs.extend(coordinate.to_ne_bytes());
+        }
+        self.runs.push(mouse);
         self.runs.push(u8::from(shot));
         Ok(())
     }

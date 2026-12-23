@@ -1,0 +1,22 @@
+game "Click to mark"
+
+let x: i32 = 160
+let y: i32 = 90
+
+start { show_cursor(false) }
+
+update(dt: f32) {
+    if mouse_pressed(MOUSE_LEFT) {
+        x = i32(mouse_x())
+        y = i32(mouse_y())
+    }
+}
+
+draw {
+    clear_rgb(32, 18, 32)
+    fill_rect(x - 2, y - 2, 5, 5, 240, 150, 40)
+    let px: i32 = i32(mouse_x())
+    let py: i32 = i32(mouse_y())
+    fill_rect(px - 4, py, 9, 1, 255, 255, 255)
+    fill_rect(px, py - 4, 1, 9, 255, 255, 255)
+}

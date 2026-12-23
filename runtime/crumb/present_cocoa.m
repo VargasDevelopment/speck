@@ -6,13 +6,14 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-#include <math.h>
+#include <stdlib.h>
 
 static NSWindow *crumb_window = nil;
 static NSView *crumb_view = nil;
 static NSObject<NSWindowDelegate> *crumb_window_delegate = nil;
 static int crumb_window_closed = 0;
 static bool cursor_hidden;
+static bool dispatching_to_key_window;
 #ifdef CRUMB_DISPLAY_LINK
 static CADisplayLink *display_link;
 static bool tick;
@@ -26,6 +27,39 @@ static void set_cursor_hidden(bool hidden) {
     else
         [NSCursor unhide];
     cursor_hidden = hidden;
+}
+
+static void restore_cursor(void) { set_cursor_hidden(false); }
+
+static NSRect display_rect(NSView *view) {
+    NSSize size = [view convertRectToBacking:view.bounds].size;
+#ifdef CRUMB_METAL
+    if (crumb_gpu)
+        return crumb_display_rect(size, CRUMB_METAL_VIEWPORT);
+#endif
+#ifdef CRUMB_GFX
+    return crumb_display_rect(size, CRUMB_SMOOTH);
+#else
+    return crumb_display_rect(size, CRUMB_PIXEL);
+#endif
+}
+
+static void set_pointer(NSPoint point, NSRect target) {
+    if (NSIsEmptyRect(target))
+        return;
+    /* AppKit's unflipped view has its origin at the bottom left. */
+    crumb_input_set_pointer((point.x - NSMinX(target)) * CRUMB_FRAMEBUFFER_WIDTH / NSWidth(target),
+                            (NSMaxY(target) - point.y) * CRUMB_FRAMEBUFFER_HEIGHT / NSHeight(target));
+}
+
+static NSPoint pointer_in_view(void) {
+    return [crumb_view convertPoint:crumb_window.mouseLocationOutsideOfEventStream fromView:nil];
+}
+
+static void update_cursor(void) {
+    bool fullscreen = (crumb_window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    set_cursor_hidden(crumb_window.isKeyWindow && !crumb_cursor_visible(fullscreen) &&
+                      NSPointInRect(pointer_in_view(), crumb_view.bounds));
 }
 
 struct crumb_macos_key_mapping {
@@ -60,6 +94,30 @@ static int crumb_key_for_macos_code(unsigned short key_code) {
 
 - (BOOL)acceptsFirstResponder {
     return YES;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    (void)event;
+    return NO;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    if (dispatching_to_key_window)
+        crumb_input_set_mouse((int)event.buttonNumber, true);
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    crumb_input_set_mouse((int)event.buttonNumber, false);
+}
+
+- (void)rightMouseDown:(NSEvent *)event { [self mouseDown:event]; }
+- (void)rightMouseUp:(NSEvent *)event { [self mouseUp:event]; }
+- (void)otherMouseDown:(NSEvent *)event { [self mouseDown:event]; }
+- (void)otherMouseUp:(NSEvent *)event { [self mouseUp:event]; }
+
+- (void)mouseExited:(NSEvent *)event {
+    (void)event;
+    restore_cursor();
 }
 
 - (void)keyDown:(NSEvent *)event {
@@ -108,14 +166,7 @@ static int crumb_key_for_macos_code(unsigned short key_code) {
 #endif
     const unsigned char *pixels = crumb_framebuffer_pixels();
     const NSRect bounds = [self bounds];
-    const NSRect backing_bounds = [self convertRectToBacking:bounds];
-    const CGFloat width_scale = NSWidth(backing_bounds) / CRUMB_FRAMEBUFFER_WIDTH;
-    const CGFloat height_scale = NSHeight(backing_bounds) / CRUMB_FRAMEBUFFER_HEIGHT;
-    CGFloat pixel_scale = fmin(width_scale, height_scale);
-    CGFloat target_width;
-    CGFloat target_height;
-    NSRect backing_target;
-    NSRect target;
+    const NSRect target = [self convertRectFromBacking:display_rect(self)];
     CGContextRef context;
     CGColorSpaceRef color_space;
     CGDataProviderRef provider;
@@ -124,17 +175,6 @@ static int crumb_key_for_macos_code(unsigned short key_code) {
     (void)dirty_rect;
     [[NSColor blackColor] setFill];
     NSRectFill(bounds);
-#ifndef CRUMB_GFX
-    if (pixel_scale >= 1.0) {
-        pixel_scale = floor(pixel_scale);
-    }
-#endif
-    target_width = CRUMB_FRAMEBUFFER_WIDTH * pixel_scale;
-    target_height = CRUMB_FRAMEBUFFER_HEIGHT * pixel_scale;
-    backing_target = NSMakeRect(floor((NSWidth(backing_bounds) - target_width) * 0.5),
-                                floor((NSHeight(backing_bounds) - target_height) * 0.5),
-                                target_width, target_height);
-    target = [self convertRectFromBacking:backing_target];
 
     context = [[NSGraphicsContext currentContext] CGContext];
     color_space = CGColorSpaceCreateDeviceRGB();
@@ -193,7 +233,7 @@ static int crumb_key_for_macos_code(unsigned short key_code) {
 
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
     (void)notification;
-    set_cursor_hidden(crumb_window.isKeyWindow);
+    update_cursor();
 }
 
 - (void)windowWillExitFullScreen:(NSNotification *)notification {
@@ -203,12 +243,13 @@ static int crumb_key_for_macos_code(unsigned short key_code) {
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
     (void)notification;
-    set_cursor_hidden((crumb_window.styleMask & NSWindowStyleMaskFullScreen) != 0);
+    update_cursor();
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
     (void)notification;
     crumb_input_release_all();
+    restore_cursor();
     crumb_window_closed = 1;
 }
 
@@ -267,6 +308,13 @@ int crumb_present_init(void) {
         }
 #endif
         [crumb_window setContentView:crumb_view];
+        NSTrackingAreaOptions options = NSTrackingMouseEnteredAndExited | NSTrackingInVisibleRect |
+                                        NSTrackingActiveInKeyWindow | NSTrackingEnabledDuringMouseDrag;
+        NSTrackingArea *area = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:options
+                                                             owner:crumb_view userInfo:nil];
+        [crumb_view addTrackingArea:area];
+        [area release];
+        atexit(restore_cursor);
         [crumb_window setContentMinSize:NSMakeSize(320.0, 180.0)];
         NSString *title = [NSString stringWithUTF8String:spk_game_title];
         [crumb_window setTitle:title.length ? title : @"Speck"];
@@ -321,7 +369,10 @@ int crumb_present_poll(void) {
                         if (!event.isARepeat)
                             [crumb_window toggleFullScreen:nil];
                     } else {
+                        // Dispatch can activate the window before the view sees the click.
+                        dispatching_to_key_window = crumb_window.isKeyWindow && NSApp.isActive;
                         [NSApp sendEvent:event];
+                        dispatching_to_key_window = false;
                     }
                 }
                 if (crumb_window_closed)
@@ -334,6 +385,8 @@ int crumb_present_poll(void) {
         tick = false;
 #endif
         [NSApp updateWindows];
+        if (crumb_window.isKeyWindow)
+            set_pointer([crumb_view convertPointToBacking:pointer_in_view()], display_rect(crumb_view));
 #ifdef CRUMB_PADS
         crumb_poll_pad(crumb_window.isKeyWindow);
 #endif
@@ -343,6 +396,7 @@ int crumb_present_poll(void) {
 
 int crumb_present(void) {
     @autoreleasepool {
+        update_cursor();
 #ifdef CRUMB_METAL
         if (crumb_gpu) {
             CAMetalLayer *layer = (CAMetalLayer *)crumb_view.layer;

@@ -127,14 +127,20 @@ int crumb_present_poll(void) {
     if (!held) {
         unsigned char keys[CRUMB_KEY_COUNT];
         uint16_t buttons;
-        float axes[6];
+        float axes[6], pointer[2];
+        uint8_t mouse;
         if (fread(&held, sizeof(held), 1, stdin) != 1 || !held || held > frames_left ||
             fread(keys, sizeof(keys), 1, stdin) != 1 ||
             fread(&buttons, sizeof buttons, 1, stdin) != 1 ||
-            fread(axes, sizeof axes, 1, stdin) != 1 || fread(&shot, 1, 1, stdin) != 1) {
+            fread(axes, sizeof axes, 1, stdin) != 1 ||
+            fread(pointer, sizeof pointer, 1, stdin) != 1 ||
+            fread(&mouse, 1, 1, stdin) != 1 || fread(&shot, 1, 1, stdin) != 1) {
             return CRUMB_PRESENT_ERROR;
         }
         crumb_input_pad(pad, buttons, axes);
+        crumb_input_set_pointer(pointer[0], pointer[1]);
+        for (int button = 0; button < CRUMB_MOUSE_BUTTONS; ++button)
+            crumb_input_set_mouse(button, mouse & (1u << button));
         for (int key = 0; key < CRUMB_KEY_COUNT; ++key) {
             crumb_input_set_key(key, keys[key]);
         }

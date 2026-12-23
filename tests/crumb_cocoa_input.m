@@ -58,6 +58,35 @@ int main(void) {
         CrumbFramebufferView *view = [[[CrumbFramebufferView alloc] init] autorelease];
         CrumbWindowDelegate *delegate = [[[CrumbWindowDelegate alloc] init] autorelease];
 
+        // A 500x300 point view at 2x fits three backing pixels per game pixel.
+        NSRect target = crumb_display_rect(NSMakeSize(1000, 600), CRUMB_PIXEL);
+        assert(NSEqualRects(target, NSMakeRect(20, 30, 960, 540)));
+        set_pointer(NSMakePoint(2 * 85, 2 * 225), target);
+        assert(crumb_mouse_x() == 50 && crumb_mouse_y() == 40);
+        set_pointer(NSMakePoint(17, 573), target);
+        assert(crumb_mouse_x() == -1 && crumb_mouse_y() == -1);
+        // CoreGraphics rounds the offset down. Metal centers to a fraction.
+        NSSize resized = NSMakeSize(800, 501);
+        assert(NSMinY(crumb_display_rect(resized, CRUMB_SMOOTH)) == 25);
+        target = crumb_display_rect(resized, CRUMB_METAL_VIEWPORT);
+        assert(NSMinY(target) == 25.5);
+        set_pointer(NSMakePoint(400, 250.5), target);
+        assert(crumb_mouse_x() == 160 && crumb_mouse_y() == 90);
+
+        crumb_input_reset();
+        NSEvent *click = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                                            location:NSZeroPoint modifierFlags:0 timestamp:0
+                                        windowNumber:0 context:nil eventNumber:1 clickCount:1 pressure:1];
+        assert(![view acceptsFirstMouse:click]);
+        [view mouseDown:click];
+        assert(!crumb_mouse_pressed(0));
+        dispatching_to_key_window = true;
+        [view mouseDown:click];
+        assert(crumb_mouse_down(0));
+        [delegate windowDidResignKey:[NSNotification notificationWithName:@"Test" object:nil]];
+        assert(!crumb_mouse_down(0));
+        dispatching_to_key_window = false;
+
         // Independent SDK examples from each physical-key family. A shared
         // catalog cannot establish that its own native mapping data is right.
         const struct { unsigned short code; int key; } examples[] = {

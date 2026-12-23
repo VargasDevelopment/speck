@@ -2,6 +2,27 @@
 #define CRUMB_GFX_INTERNAL_H
 #include "gfx.h"
 
+#ifdef __OBJC__
+#include "crumb.h"
+#include <CoreGraphics/CoreGraphics.h>
+#include <math.h>
+
+/* Drawing and mouse input must agree even on odd-sized backing surfaces. */
+enum crumb_scaling { CRUMB_PIXEL, CRUMB_SMOOTH, CRUMB_METAL_VIEWPORT };
+static inline CGRect crumb_display_rect(CGSize size, enum crumb_scaling mode) {
+    double scale = fmin(size.width / CRUMB_FRAMEBUFFER_WIDTH, size.height / CRUMB_FRAMEBUFFER_HEIGHT);
+    if (mode == CRUMB_PIXEL && scale >= 1)
+        scale = floor(scale);
+    double width = CRUMB_FRAMEBUFFER_WIDTH * scale, height = CRUMB_FRAMEBUFFER_HEIGHT * scale;
+    double x = (size.width - width) / 2, y = (size.height - height) / 2;
+    if (mode != CRUMB_METAL_VIEWPORT) {
+        x = floor(x);
+        y = floor(y);
+    }
+    return CGRectMake(x, y, width, height);
+}
+#endif
+
 enum { CRUMB_TEXTURES = 96, CRUMB_SOLID = -1 };
 struct crumb_draw {
     int shader, target, blend;

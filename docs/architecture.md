@@ -223,7 +223,8 @@ CRuMB's graphics path is split by responsibility:
   `SPECK_GPU=0` selects CPU rendering. `SPECK_GPU_TIMING=1` logs GPU milliseconds
   per command buffer.
 - `input.c` owns fixed current, pressed, and released bytes for the shared keyboard catalog's
-  key identifiers, pad state and the runtime quit flag. It allocates nothing,
+  key identifiers, mouse coordinates and button transitions, cursor preference,
+  pad state and the runtime quit flag. It allocates nothing,
   bounds-checks every public query, and can be manipulated directly by tests.
 - `present_ppm.c` is selected for normal builds. After every `spk_draw`, it
   overwrites `build/frame.ppm` with a dependency-free binary P6 PPM image.
@@ -234,7 +235,7 @@ CRuMB's graphics path is split by responsibility:
   sequence-numbered complete RGB frames, and receives separate fixed-size input
   records over the reverse direction of that socket.
 - `present_cocoa.m` is selected by `speck run` and `speck build --native` on macOS ARM64. It owns the
-  AppKit window, native-key translation, event pumping, focus-loss release,
+  AppKit window, keyboard and mouse input, event pumping, focus-loss release,
   Metal or CoreGraphics presentation, backing-pixel scaling, and window-close
   request.
 - `crumb.c` owns lifecycle sequencing and calls four private presenter hooks:
@@ -265,17 +266,18 @@ The interactive frame lifecycle is deliberately explicit:
 5. Stop after that completed frame if Speck called `quit()`, or before another
    update when close, disconnect, or SIGINT was observed.
 
-If a down and up transition are both drained in step 2, `pressed` and
-`released` are both true for that frame while `down` is false. Repeated events
-that do not change held state set no transition flag. The ordinary PPM poll hook is a
-no-op, preserving deterministic five-frame output.
+When a key or mouse button goes down and up during step 2, `pressed`
+is true for that frame while `down` is false. Keys also report `released`.
+Repeated events that leave held state unchanged set no transition flag.
+The ordinary PPM poll hook is a no-op, preserving deterministic five-frame output.
 
 ## Headless replay
 
 `src/cli/replay.rs` validates [input tapes](replay.md) before building. It passes a
 private native-endian stream on stdin with the frame count, controller presence,
 save seeds and runs. A run holds the duration, complete keyboard state, button
-mask, six axes and a screenshot flag. `present_ppm.c` seeds isolated storage
+masks for the controller and mouse, six pad axes, two mouse coordinates and
+a screenshot flag. `present_ppm.c` seeds isolated storage
 before `spk_start` and applies each run through the shared input state. Replay
 uses the same renderer offscreen, without pacing. It reads back only requested
 frames and the final frame. Rust encodes named PNG shots from scratch files
@@ -298,25 +300,32 @@ actuators where supported.
 
 The titled, resizable window uses a first-responder `NSView`. The default
 size is 960×540 points. Larger games fit within 80% of the visible screen.
-F11 or Control-Command-F toggles full screen. The cursor hides while the
-full-screen window has focus. A `CAMetalLayer` displays the screen texture
-at backing resolution using a linear sampler, with black bars to preserve
-aspect ratio. The CPU fallback uses CoreGraphics with high interpolation
+F11 or Control-Command-F toggles full screen. By default the cursor hides over
+focused full-screen content. Games can override this with `show_cursor`.
+The view restores the cursor when the pointer leaves the content area,
+the window loses focus or the game exits.
+
+A `CAMetalLayer` displays the screen texture at backing resolution using a
+linear sampler, with black bars to preserve aspect ratio. The CPU fallback uses CoreGraphics with high interpolation
 quality for shaders. Games without shaders keep integer nearest-neighbor
 scaling when possible and fractional downscaling otherwise. AppKit events
 are drained by the pre-update poll hook on the main thread. `keyDown:` and
 `keyUp:` translate physical codes through the shared catalog; AppKit repeat
 events are ignored. `flagsChanged:` uses device-specific modifier masks to keep
 left and right Shift, Control, Alt, and Meta independent.
-`windowDidResignKey:` releases all held keys. Escape is delivered normally and
-is not a presenter-level exit shortcut. `windowWillClose` releases keys and
-converts the close button into the private clean-stop result instead of
-terminating the process inside Cocoa.
+
+Mouse button events latch presses during the poll. The view ignores
+activation clicks. Each focused poll converts the pointer to backing
+pixels, removes the letterbox offset, flips AppKit’s Y axis and divides
+by the display scale.
+`windowDidResignKey:` releases all held keys and mouse buttons.
+Escape reaches the game normally. `windowWillClose` releases held input
+and returns a clean stop to the frame loop.
 
 On macOS 14 and newer a view display link requests 60 Hz, including on
 120 Hz displays. The event pump waits for the next tick before updating.
 It continues processing events while minimized and suspends game updates
-until restored. Focus loss clears keyboard and controller state. A timeout
+until restored. Focus loss also clears controller state. A timeout
 keeps covered windows responsive if callbacks stop. Older systems use a
 timed event wait. The browser presenter uses monotonic deadlines. Both
 presenters pass a fixed `1/60` delta to game code.
@@ -409,7 +418,7 @@ tool. They do not appear in a generated normal game executable.
   Apple system frameworks.
 - CRuMB uses `printf` solely for development verification.
 - Keyboard input is physical digital input from the shared catalog. There is
-  no text, mouse, or lock-key/Fn API. Platform-reserved shortcuts
+  no text or lock-key/Fn API. Platform-reserved shortcuts
   may be intercepted before reaching the game.
 - Native window presentation is macOS ARM64-only. Linux retains PPM and browser
   development presentation and never attempts to compile Objective-C.
