@@ -9,6 +9,7 @@ use crate::diagnostic::{Diagnostic, Span};
 
 mod array_seed;
 mod constants;
+pub(crate) mod shaders;
 mod struct_graph;
 mod type_resolution;
 
@@ -37,6 +38,9 @@ enum Mutability {
 }
 
 pub fn check(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
+    analyze(program).map(|_| ())
+}
+pub(crate) fn analyze(program: &mut Program) -> Result<shaders::Analysis, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     let invalid_length_constants = resolve_program_types(program, &mut diagnostics);
     let mut constants = builtins::constants(program.resolution)
@@ -179,16 +183,28 @@ pub fn check(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
         .collect::<HashSet<_>>();
 
     let mut functions = builtins();
+    // Older games already use play for gameplay and music helpers.
+    if program
+        .functions
+        .iter()
+        .any(|f| f.kind == FunctionKind::Named && f.name == "play")
+    {
+        functions.remove("play");
+    }
     let mut entry_counts: HashMap<FunctionKind, usize> = HashMap::new();
     for function in &program.functions {
-        if function.kind == FunctionKind::Named {
-            let signature = Signature {
-                params: function
-                    .params
-                    .iter()
-                    .map(|param| param.ty.clone())
-                    .collect(),
-                return_type: function.return_type.clone(),
+        if matches!(function.kind, FunctionKind::Named | FunctionKind::Shader) {
+            let signature = if function.kind == FunctionKind::Shader {
+                shaders::signature(function, &mut diagnostics)
+            } else {
+                Signature {
+                    params: function
+                        .params
+                        .iter()
+                        .map(|param| param.ty.clone())
+                        .collect(),
+                    return_type: function.return_type.clone(),
+                }
             };
             if functions.insert(function.name.clone(), signature).is_some() {
                 diagnostics.push(Diagnostic::new(
@@ -350,6 +366,7 @@ pub fn check(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
         }
     }
 
+    let mut facts = Vec::new();
     for function in &program.functions {
         if function.kind == FunctionKind::Update
             && (function.params.len() != 1 || function.params[0].ty != ValueType::F32)
@@ -359,7 +376,7 @@ pub fn check(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
                 function.span,
             ));
         }
-        check_function(
+        facts.push(check_function(
             function,
             &globals,
             &constants,
@@ -367,12 +384,12 @@ pub fn check(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
             &structs,
             &functions,
             &mut diagnostics,
-        );
+        ));
     }
-
+    let analysis = shaders::analyze(program, facts, &mut diagnostics);
     deduplicate_diagnostics(&mut diagnostics);
     if diagnostics.is_empty() {
-        Ok(())
+        Ok(analysis)
     } else {
         Err(diagnostics)
     }
@@ -442,7 +459,11 @@ fn validate_block_types(
             StmtKind::For { body, .. } => {
                 validate_block_types(body, structs, diagnostics);
             }
-            StmtKind::Assign { .. } | StmtKind::Expr(_) | StmtKind::Return(_) => {}
+            StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Assign { .. }
+            | StmtKind::Expr(_)
+            | StmtKind::Return(_) => {}
         }
     }
 }
@@ -460,7 +481,11 @@ fn validate_known_type(
         ValueType::Array { element, .. } => {
             validate_known_type(element, span, structs, diagnostics);
         }
-        ValueType::I32 | ValueType::F32 | ValueType::Bool | ValueType::Struct(_) => {}
+        ValueType::I32
+        | ValueType::F32
+        | ValueType::Vector(_)
+        | ValueType::Bool
+        | ValueType::Struct(_) => {}
     }
 }
 
@@ -558,7 +583,7 @@ fn check_function(
     structs: &HashMap<String, StructDecl>,
     functions: &HashMap<String, Signature>,
     diagnostics: &mut Vec<Diagnostic>,
-) {
+) -> shaders::Facts {
     let mut checker = FunctionChecker::new(
         globals,
         constants,
@@ -594,6 +619,7 @@ fn check_function(
             );
         }
     }
+    checker.facts.params = function.params.iter().map(|p| p.name.clone()).collect();
     checker.check_statements(&function.body);
     if function.return_type.value_type().is_some() && !block_returns(&function.body) {
         checker.error(
@@ -605,15 +631,18 @@ fn check_function(
             function.span,
         );
     }
+    checker.facts
 }
 
 struct FunctionChecker<'a> {
+    facts: shaders::Facts,
     globals: &'a HashMap<String, ValueType>,
     constants: &'a HashMap<String, ValueType>,
     constant_values: &'a HashMap<String, ConstantValue>,
     structs: &'a HashMap<String, StructDecl>,
     functions: &'a HashMap<String, Signature>,
     return_type: ReturnType,
+    loop_depth: usize,
     scopes: Vec<HashMap<String, Binding>>,
     diagnostics: &'a mut Vec<Diagnostic>,
 }
@@ -642,6 +671,8 @@ impl<'a> FunctionChecker<'a> {
             structs,
             functions,
             return_type,
+            facts: shaders::Facts::default(),
+            loop_depth: 0,
             scopes: vec![HashMap::new()],
             diagnostics,
         }
@@ -704,6 +735,17 @@ impl<'a> FunctionChecker<'a> {
                 let Some(lvalue) = self.infer_lvalue(target) else {
                     return;
                 };
+                self.facts.assigned.insert(lvalue.root_name.clone());
+                if self.globals.contains_key(&lvalue.root_name)
+                    && !self
+                        .scopes
+                        .iter()
+                        .any(|s| s.contains_key(&lvalue.root_name))
+                {
+                    self.facts
+                        .writes
+                        .push(Diagnostic::new("shader cannot write a global", target.span));
+                }
                 let actual = if *op == AssignOp::Set {
                     self.require_value_as(value, &lvalue.ty, "assignment")
                 } else {
@@ -737,7 +779,7 @@ impl<'a> FunctionChecker<'a> {
                     return;
                 }
                 if *op != AssignOp::Set {
-                    if !lvalue.ty.is_numeric() {
+                    if !lvalue.ty.is_numeric() && !matches!(lvalue.ty, ValueType::Vector(_)) {
                         self.error(
                             format!(
                                 "compound assignment requires a numeric target, but found `{}`",
@@ -757,6 +799,9 @@ impl<'a> FunctionChecker<'a> {
                 }
                 if let Some(actual) = actual
                     && lvalue.ty != actual
+                    && !(*op != AssignOp::Set
+                        && matches!(lvalue.ty, ValueType::Vector(_))
+                        && actual == ValueType::F32)
                 {
                     let direct_variable = matches!(target.kind, ExprKind::Variable(_));
                     let message = if *op == AssignOp::Set && direct_variable {
@@ -805,7 +850,9 @@ impl<'a> FunctionChecker<'a> {
             }
             StmtKind::While { condition, body } => {
                 self.require_bool(condition, "`while` condition");
+                self.loop_depth += 1;
                 self.check_nested_block(body);
+                self.loop_depth -= 1;
             }
             StmtKind::For {
                 name,
@@ -839,8 +886,18 @@ impl<'a> FunctionChecker<'a> {
                         mutability: Mutability::LoopVariable,
                     },
                 )]));
+                self.loop_depth += 1;
                 self.check_statements(body);
+                self.loop_depth -= 1;
                 self.scopes.pop();
+            }
+            StmtKind::Break | StmtKind::Continue => {
+                if self.loop_depth == 0 {
+                    self.error(
+                        "`break` and `continue` require an enclosing loop",
+                        statement.span,
+                    );
+                }
             }
             StmtKind::Return(value) => match (self.return_type.clone(), value) {
                 (ReturnType::Void, None) => {}
@@ -882,6 +939,23 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn infer_expr(&mut self, expression: &Expr) -> Option<ReturnType> {
+        let result = self.infer_expr_inner(expression)?;
+        if let ReturnType::Value(ty) = &result {
+            self.facts.types.insert(expression.span, ty.clone());
+        }
+        if let ExprKind::Variable(name) = &expression.kind
+            && !self.scopes.iter().any(|s| s.contains_key(name))
+        {
+            self.facts.external.insert(expression.span);
+            if self.globals.contains_key(name) {
+                self.facts.globals.insert(name.clone());
+            } else {
+                self.facts.constants.insert(name.clone());
+            }
+        }
+        Some(result)
+    }
+    fn infer_expr_inner(&mut self, expression: &Expr) -> Option<ReturnType> {
         match &expression.kind {
             ExprKind::I32(value) => {
                 if i32::try_from(*value).is_err() {
@@ -931,7 +1005,9 @@ impl<'a> FunctionChecker<'a> {
                 }
                 let ty = self.require_value(operand, "unary operator")?;
                 match (op, ty.clone()) {
-                    (UnaryOp::Negate, ValueType::I32 | ValueType::F32) => Some(ty.into()),
+                    (UnaryOp::Negate, ValueType::I32 | ValueType::F32 | ValueType::Vector(_)) => {
+                        Some(ty.into())
+                    }
                     (UnaryOp::Not, ValueType::Bool) => Some(ValueType::Bool.into()),
                     (UnaryOp::Negate, _) => {
                         self.error("unary `-` requires `i32` or `f32`", expression.span);
@@ -962,6 +1038,14 @@ impl<'a> FunctionChecker<'a> {
                         return None;
                     }
                     return Some(ValueType::Bool.into());
+                }
+                if matches!(
+                    op,
+                    BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide
+                ) && let Some(ty @ ValueType::Vector(_)) =
+                    builtins::float_shape(&[left_type.clone(), right_type.clone()])
+                {
+                    return Some(ty.into());
                 }
                 if left_type != right_type {
                     self.error(
@@ -1029,6 +1113,17 @@ impl<'a> FunctionChecker<'a> {
                 }
             }
             ExprKind::Call { name, args } => {
+                if !self.functions.contains_key(name) && builtins::math_arity(name).is_some() {
+                    let types = args
+                        .iter()
+                        .map(|a| self.require_value(a, "math argument"))
+                        .collect::<Option<Vec<_>>>()?;
+                    if let Some(ty) = builtins::math_type(name, &types) {
+                        return Some(ty.into());
+                    }
+                    self.error(format!("invalid arguments to `{name}` (expected matching f32 or vector operands, or supported i32 overload)"),expression.span);
+                    return None;
+                }
                 let Some(signature) = self.functions.get(name).cloned() else {
                     self.error(format!("unknown function `{name}`"), expression.span);
                     for arg in args {
@@ -1036,6 +1131,10 @@ impl<'a> FunctionChecker<'a> {
                     }
                     return None;
                 };
+                let handles = args.iter().map(|e| self.handle(e)).collect();
+                self.facts
+                    .calls
+                    .push((name.clone(), expression.span, handles));
                 if args.len() != signature.params.len() {
                     self.error(
                         format!(
@@ -1068,6 +1167,25 @@ impl<'a> FunctionChecker<'a> {
                 }
                 Some(signature.return_type)
             }
+            ExprKind::Conversion {
+                target: ValueType::Vector(n),
+                args,
+            } => {
+                let types = args
+                    .iter()
+                    .map(|a| self.require_value(a, "vector component"))
+                    .collect::<Option<Vec<_>>>()?;
+                if types.iter().map(ValueType::width).sum::<Option<usize>>() != Some(*n)
+                    && types != [ValueType::F32]
+                {
+                    self.error(
+                        format!("vec{n} requires one f32 or {n} float components"),
+                        expression.span,
+                    );
+                    return None;
+                }
+                Some(ValueType::Vector(*n).into())
+            }
             ExprKind::Conversion { target, args } => {
                 if args.len() != 1 {
                     self.error(
@@ -1086,6 +1204,10 @@ impl<'a> FunctionChecker<'a> {
                 match self.infer_expr(&args[0]) {
                     Some(ReturnType::Value(ValueType::I32 | ValueType::F32)) => {
                         Some(target.clone().into())
+                    }
+                    Some(ReturnType::Value(ValueType::Vector(_))) => {
+                        self.error("cannot convert vector to scalar", args[0].span);
+                        None
                     }
                     Some(ReturnType::Value(ValueType::Bool)) => {
                         self.error("cannot convert `bool` to a numeric type", args[0].span);
@@ -1118,6 +1240,12 @@ impl<'a> FunctionChecker<'a> {
         expected: &ValueType,
         description: &str,
     ) -> Option<ValueType> {
+        if matches!(
+            expression.kind,
+            ExprKind::ArraySeed(_) | ExprKind::ArrayLiteral(_)
+        ) {
+            self.facts.types.insert(expression.span, expected.clone());
+        }
         if expected.has_invalid_array_length() {
             return Some(expected.clone());
         }
@@ -1258,6 +1386,17 @@ impl<'a> FunctionChecker<'a> {
 
     fn infer_field(&mut self, base: &Expr, name: &str, name_span: Span) -> Option<ValueType> {
         let base_type = self.require_value(base, "field access")?;
+        if let ValueType::Vector(n) = base_type {
+            if crate::ast::swizzle(n, name).is_none() {
+                self.error(format!("invalid vec{n} swizzle `{name}`"), name_span);
+                return None;
+            }
+            return Some(if name.len() == 1 {
+                ValueType::F32
+            } else {
+                ValueType::Vector(name.len())
+            });
+        }
         let ValueType::Struct(struct_name) = base_type else {
             self.error(
                 format!("type `{}` has no fields", base_type.name()),
@@ -1280,6 +1419,11 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn infer_lvalue(&mut self, expression: &Expr) -> Option<Lvalue> {
+        let lvalue = self.infer_lvalue_inner(expression)?;
+        self.facts.types.insert(expression.span, lvalue.ty.clone());
+        Some(lvalue)
+    }
+    fn infer_lvalue_inner(&mut self, expression: &Expr) -> Option<Lvalue> {
         match &expression.kind {
             ExprKind::Variable(name) => match self.binding(name) {
                 Some(binding) => Some(Lvalue {
@@ -1330,6 +1474,19 @@ impl<'a> FunctionChecker<'a> {
                 name_span,
             } => {
                 let root = self.infer_lvalue(base)?;
+                if let ValueType::Vector(n) = root.ty {
+                    if name.len() != 1 || crate::ast::swizzle(n, name).is_none() {
+                        self.error(
+                            "vector assignments require a single valid component",
+                            *name_span,
+                        );
+                        return None;
+                    }
+                    return Some(Lvalue {
+                        ty: ValueType::F32,
+                        ..root
+                    });
+                }
                 let ValueType::Struct(struct_name) = &root.ty else {
                     self.error(
                         format!("type `{}` has no fields", root.ty.name()),
@@ -1379,10 +1536,10 @@ impl<'a> FunctionChecker<'a> {
             return;
         };
         if value < 0 || usize::try_from(value).map_or(true, |value| value >= length) {
-            self.error(
+            self.facts.bounds.push(Diagnostic::new(
                 format!("constant index {value} is out of bounds for length {length}"),
                 index.span,
-            );
+            ));
         }
     }
 
@@ -1842,6 +1999,10 @@ const KEY_W: i32 = 100
 let KEY_A: i32 = 1
 fn KEY_S() -> void {}
 start {
+    mouse_down(false)
+    mouse_pressed()
+    mouse_x(1)
+    show_cursor(1)
     key_down(true)
     key_pressed()
     key_released(KEY_D, KEY_W)
@@ -1851,6 +2012,17 @@ update(dt: f32) {}
 draw {}
 "#,
         );
+        for expected in [
+            "argument 1 to `mouse_down` expects `i32`, but found `bool`",
+            "function `mouse_pressed` expects 1 argument(s), but received 0",
+            "function `mouse_x` expects 0 argument(s), but received 1",
+            "argument 1 to `show_cursor` expects `bool`, but found `i32`",
+        ] {
+            assert!(
+                errors.iter().any(|e| e.message.contains(expected)),
+                "{expected}"
+            );
+        }
         assert!(errors.iter().any(|error| {
             error
                 .message

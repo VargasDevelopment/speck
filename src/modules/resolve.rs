@@ -28,6 +28,7 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
                 .structs
                 .iter()
                 .map(|item| (&item.name, item.span))
+                .chain(program.images.iter().map(|item| (&item.name, item.span)))
                 .chain(program.sounds.iter().map(|item| (&item.name, item.span)))
                 .chain(program.constants.iter().map(|item| (&item.name, item.span)))
                 .chain(program.globals.iter().map(|item| (&item.name, item.span)))
@@ -35,7 +36,9 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
                     program
                         .functions
                         .iter()
-                        .filter(|item| item.kind == FunctionKind::Named)
+                        .filter(|item| {
+                            matches!(item.kind, FunctionKind::Named | FunctionKind::Shader)
+                        })
                         .map(|item| (&item.name, item.span)),
                 );
             for (name, span) in names {
@@ -48,7 +51,13 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
                         span,
                     ));
                 }
-                if is_builtin(name) {
+                if is_builtin(name)
+                    && !(name == "play"
+                        && program
+                            .functions
+                            .iter()
+                            .any(|f| f.name == *name && f.kind == FunctionKind::Named))
+                {
                     diagnostics.push(Diagnostic::new(
                         format!("declaration `{name}` conflicts with a predefined name"),
                         span,
@@ -91,6 +100,9 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
                 resolver.ty(&mut field.ty, field.span);
             }
         }
+        for image in &mut program.images {
+            image.name = namespaces[index].declarations[&image.name].clone();
+        }
         for sound in &mut program.sounds {
             sound.name = namespaces[index].declarations[&sound.name].clone();
         }
@@ -105,7 +117,7 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
             resolver.expression(&mut global.init);
         }
         for function in &mut program.functions {
-            if function.kind == FunctionKind::Named {
+            if matches!(function.kind, FunctionKind::Named | FunctionKind::Shader) {
                 function.name = namespaces[index].declarations[&function.name].clone();
             }
             for param in &mut function.params {
@@ -134,7 +146,9 @@ pub(super) fn resolve(modules: &mut [Module]) -> Result<(), Vec<Diagnostic>> {
 }
 
 fn qualify(module: &str, name: &str) -> String {
-    if module.is_empty() {
+    if module.is_empty() && (builtins::math_arity(name).is_some() || name == "play") {
+        format!("::{}", name)
+    } else if module.is_empty() {
         name.to_owned()
     } else {
         format!("{module}::{name}")
@@ -177,7 +191,7 @@ impl Resolver<'_> {
             }
         } else if let Some(resolved) = namespace.declarations.get(name) {
             *name = resolved.clone();
-        } else if !is_builtin(name) {
+        } else if !is_builtin(name) && builtins::math_arity(name).is_none() {
             // Never leave an unresolved name for the flattened program to bind
             // accidentally to a declaration belonging to the entry file.
             self.diagnostics.push(Diagnostic::new(
@@ -196,7 +210,7 @@ impl Resolver<'_> {
                     self.name(name, *span, "constant", false);
                 }
             }
-            ValueType::I32 | ValueType::F32 | ValueType::Bool => {}
+            ValueType::I32 | ValueType::F32 | ValueType::Vector(_) | ValueType::Bool => {}
         }
     }
 
@@ -247,6 +261,7 @@ impl Resolver<'_> {
                     self.statements(body);
                     self.scopes.pop();
                 }
+                StmtKind::Continue | StmtKind::Break => {}
                 StmtKind::Return(expr) => {
                     if let Some(expr) = expr {
                         self.expression(expr);

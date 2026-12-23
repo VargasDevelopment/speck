@@ -115,6 +115,7 @@ impl Parser {
             (String::new(), self.current().span, Resolution::DEFAULT)
         };
         let mut structs = Vec::new();
+        let mut images = Vec::new();
         let mut sounds = Vec::new();
         let mut constants = Vec::new();
         let mut globals = Vec::new();
@@ -141,6 +142,8 @@ impl Parser {
                 self.parse_import()?;
             } else if self.at(&TokenKind::Struct) {
                 structs.push(self.parse_struct()?);
+            } else if matches!(&self.current().kind,TokenKind::Identifier(n) if n=="image") {
+                images.push(self.parse_image()?);
             } else if self.at_sound_declaration() {
                 sounds.push(self.parse_sound()?);
             } else if self.at(&TokenKind::Const) {
@@ -153,6 +156,10 @@ impl Parser {
                 functions.push(self.parse_update()?);
             } else if self.at(&TokenKind::Draw) {
                 functions.push(self.parse_draw()?);
+            } else if matches!(&self.current().kind,TokenKind::Identifier(n) if n=="shader") {
+                let mut f = self.parse_named_function()?;
+                f.kind = FunctionKind::Shader;
+                functions.push(f);
             } else if self.at(&TokenKind::Fn) {
                 functions.push(self.parse_named_function()?);
             } else {
@@ -168,9 +175,59 @@ impl Parser {
             title_span,
             structs,
             sounds,
+            images,
             constants,
             globals,
             functions,
+        })
+    }
+
+    fn parse_image(&mut self) -> Result<crate::ast::ImageAsset, Diagnostic> {
+        let start = self.advance().span;
+        let (name, _) = self.identifier("expected image name")?;
+        let (path, width, height, end) = if self.take(&TokenKind::Equal) {
+            let token = self.advance();
+            let TokenKind::String(path) = token.kind else {
+                return Err(Diagnostic::new("expected a quoted PNG path", token.span));
+            };
+            (Some(path), 0, 0, token.span)
+        } else {
+            self.expect(
+                &TokenKind::LeftParen,
+                "expected `(` or `=` after image name",
+            )?;
+            let size = |p: &mut Self| {
+                let token = p.advance();
+                match token.kind {
+                    TokenKind::Integer(n @ 1..=8192) => Ok(n as u32),
+                    _ => Err(Diagnostic::new(
+                        "image dimensions must be integers from 1 to 8192",
+                        token.span,
+                    )),
+                }
+            };
+            let w = size(self)?;
+            self.expect(&TokenKind::Comma, "expected comma between image dimensions")?;
+            let h = size(self)?;
+            (
+                None,
+                w,
+                h,
+                self.expect(
+                    &TokenKind::RightParen,
+                    "expected `)` after image dimensions",
+                )?
+                .span,
+            )
+        };
+        self.optional_semicolon();
+        Ok(crate::ast::ImageAsset {
+            name,
+            path,
+            width,
+            height,
+            rgba: Vec::new(),
+            span: start.merge(end),
         })
     }
 
@@ -190,6 +247,7 @@ impl Parser {
             name,
             path,
             handle: 0,
+            channels: 1,
             pcm: Vec::new(),
             span: start.merge(end),
         })
@@ -389,7 +447,7 @@ impl Parser {
     }
 
     fn parse_named_function(&mut self) -> Result<Function, Diagnostic> {
-        let start = self.expect(&TokenKind::Fn, "expected `fn`")?.span;
+        let start = self.advance().span;
         let (name, _) = self.identifier("expected a function name")?;
         self.expect(&TokenKind::LeftParen, "expected `(` after function name")?;
         let mut params = Vec::new();
@@ -436,6 +494,9 @@ impl Parser {
             TokenKind::I32 => Ok(ValueType::I32),
             TokenKind::F32 => Ok(ValueType::F32),
             TokenKind::Bool => Ok(ValueType::Bool),
+            TokenKind::Identifier(name) if ValueType::vector(&name).is_some() => {
+                Ok(ValueType::vector(&name).unwrap())
+            }
             TokenKind::Identifier(name) => self
                 .qualified_name(name, token.span)
                 .map(|(name, _)| ValueType::Struct(name)),
@@ -527,6 +588,18 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+        if self.at(&TokenKind::Break) || self.at(&TokenKind::Continue) {
+            let token = self.advance();
+            self.optional_semicolon();
+            return Ok(Stmt {
+                kind: if token.kind == TokenKind::Break {
+                    StmtKind::Break
+                } else {
+                    StmtKind::Continue
+                },
+                span: token.span,
+            });
+        }
         if self.at(&TokenKind::Let) {
             return self.let_statement();
         }
@@ -602,8 +675,14 @@ impl Parser {
         let condition = self.expression()?;
         let (then_block, then_end) = self.block()?;
         let (else_block, end) = if self.take(&TokenKind::Else) {
-            let (block, block_end) = self.block()?;
-            (Some(block), block_end)
+            if self.at(&TokenKind::If) {
+                let nested = self.nested(Self::if_statement)?;
+                let end = nested.span;
+                (Some(vec![nested]), end)
+            } else {
+                let (block, block_end) = self.block()?;
+                (Some(block), block_end)
+            }
         } else {
             (None, then_end)
         };

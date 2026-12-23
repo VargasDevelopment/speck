@@ -43,18 +43,66 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub struct CheckedProgram {
     ast: Program,
+    pub(crate) analysis: sema::shaders::Analysis,
     sources: SourceMap,
 }
 
 impl CheckedProgram {
+    /// Read-only symbols linked by the native toolchain, before platform decoration.
+    pub fn asset_blobs(&self) -> impl Iterator<Item = (String, &[u8])> {
+        self.ast
+            .sounds
+            .iter()
+            .map(|sound| {
+                (
+                    format!("spk_sound_asset_{}", sound.handle),
+                    sound.pcm.as_slice(),
+                )
+            })
+            .chain(
+                self.ast
+                    .images
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, i)| i.path.is_some())
+                    .map(|(id, i)| (format!("spk_image_asset_{id}"), i.rgba.as_slice())),
+            )
+    }
+
     /// Source text and dependency paths used by this checked compilation.
     pub fn sources(&self) -> &SourceMap {
         &self.sources
     }
 
     fn validate(mut ast: Program, sources: SourceMap) -> Result<Self, AnalysisError> {
-        match sema::check(&mut ast) {
-            Ok(()) => Ok(Self { ast, sources }),
+        if let Some(image) = ast.images.get(96) {
+            return Err(AnalysisError {
+                sources,
+                diagnostics: vec![Diagnostic::new(
+                    "at most 96 images are supported",
+                    image.span,
+                )],
+            });
+        }
+        for (id, image) in ast.images.iter().enumerate() {
+            use crate::ast::*;
+            ast.constants.push(Constant {
+                name: image.name.clone(),
+                ty: ValueType::I32,
+                init: Expr {
+                    kind: ExprKind::I32(id as i64),
+                    span: image.span,
+                },
+                value: None,
+                span: image.span,
+            });
+        }
+        match sema::analyze(&mut ast) {
+            Ok(analysis) => Ok(Self {
+                ast,
+                sources,
+                analysis,
+            }),
             Err(diagnostics) => Err(AnalysisError {
                 sources,
                 diagnostics,
@@ -72,6 +120,12 @@ impl CheckedProgram {
 pub fn analyze(source: &str) -> Result<CheckedProgram, Vec<Diagnostic>> {
     let tokens = lexer::lex(source)?;
     let ast = parser::parse(tokens)?;
+    if let Some(image) = ast.images.iter().find(|i| i.path.is_some()) {
+        return Err(vec![Diagnostic::new(
+            "image assets require file-based analysis",
+            image.span,
+        )]);
+    }
     if !ast.sounds.is_empty() {
         return Err(ast
             .sounds

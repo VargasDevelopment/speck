@@ -46,7 +46,7 @@ size build/framebuffer_rect
 cargo run --quiet -- build examples/array_values.spk
 wc -c build/array_values
 size build/array_values
-nm -S --size-sort build/crumb_ppm_crumb.o
+nm -S --size-sort build/array_values_crumb_crumb.o
 ```
 
 ## Value-struct slice measurement
@@ -165,7 +165,7 @@ division site. It adds no allocation, object header, type metadata, or general
 exception runtime. The measurement was collected with:
 
 ```sh
-nm -S --size-sort build/crumb_ppm_crumb.o
+nm -S --size-sort build/division_zero_crumb_crumb.o
 wc -c build/division_zero
 size build/division_zero
 strings build/negative_zero | rg "integer division"

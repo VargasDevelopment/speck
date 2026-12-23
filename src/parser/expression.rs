@@ -253,7 +253,11 @@ impl Parser {
         }
         let (args, end) = self.arguments()?;
         self.checked(Expr {
-            kind: ExprKind::Call { name, args },
+            kind: if let Some(target) = ValueType::vector(&name) {
+                ExprKind::Conversion { target, args }
+            } else {
+                ExprKind::Call { name, args }
+            },
             span: start.merge(end),
         })
     }

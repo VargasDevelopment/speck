@@ -1,3 +1,5 @@
+#include "audio_internal.h"
+#include "audio_mix.h"
 #include "crumb.h"
 #include "crumb_internal.h"
 
@@ -22,3 +24,40 @@ void crumb_sound_resume(void) {}
 void crumb_sound_stop(void) {}
 float crumb_sound_position(void) { return 0.0f; }
 void crumb_sound_seek(float seconds) { (void)seconds; }
+
+void crumb_audio_begin_frame(void) {}
+void crumb_audio_end_frame(void) {}
+void crumb_play(int sound, float volume, float pan, float pitch) {
+    (void)sound;
+    (void)volume;
+    (void)pan;
+    (void)pitch;
+}
+void crumb_channel_play(int channel, int sound, float volume, bool looped) {
+    (void)channel;
+    (void)sound;
+    (void)volume;
+    (void)looped;
+}
+void crumb_channel_stop(int channel, float seconds) {
+    (void)channel;
+    (void)seconds;
+}
+void crumb_channel_volume(int channel, float volume, float seconds) {
+    (void)channel;
+    (void)volume;
+    (void)seconds;
+}
+void crumb_channel_lowpass(int channel, float hertz, float seconds) {
+    (void)channel;
+    (void)hertz;
+    (void)seconds;
+}
+float crumb_channel_position(int channel) {
+    (void)channel;
+    return 0.0f;
+}
+void crumb_master_volume(float volume, float seconds) {
+    (void)volume;
+    (void)seconds;
+}

@@ -157,6 +157,9 @@ entire validated payload arrives.
 
 ## Browser input protocol
 
+The viewer forwards keyboard input only. For mouse and controller input
+use the native macOS window or [scripted replay](replay.md) on either host.
+
 The browser sends only `POST /input?generation=N` requests with a `text/plain` body of at
 most 128 bytes. `N` comes from the frame response's `X-Speck-Generation` header
 and is captured when the event is queued. The input controller rejects requests

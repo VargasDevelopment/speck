@@ -1,6 +1,8 @@
 #ifndef CRUMB_INTERNAL_H
 #define CRUMB_INTERNAL_H
 
+#include <stdbool.h>
+
 /* UTF-8 game title emitted by the compiler for presenters. */
 extern const char spk_game_title[];
 
@@ -28,6 +30,10 @@ void crumb_present_shutdown(void);
 void crumb_input_reset(void);
 void crumb_input_begin_frame(void);
 void crumb_input_set_key(int key, int is_down);
+enum { CRUMB_MOUSE_BUTTONS = 3 };
+void crumb_input_set_pointer(float x, float y);
+void crumb_input_set_mouse(int button, bool down);
+bool crumb_cursor_visible(bool fullscreen);
 void crumb_input_release_all(void);
 int crumb_quit_requested(void);
 

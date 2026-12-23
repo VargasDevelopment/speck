@@ -25,6 +25,7 @@ enum Task<'a> {
         start: usize,
         span: Span,
     },
+    Vector(usize, usize, Span),
     Index(Span),
     Field {
         name: &'a str,
@@ -106,6 +107,25 @@ impl<'a> Evaluation<'a> {
                         fields: fields.into_iter().zip(values).collect(),
                     });
                 }
+                Task::Vector(n, start, span) => {
+                    let mut lanes = Vec::new();
+                    for arg in self.values.drain(start..) {
+                        match arg {
+                            ConstantValue::F32(x) => lanes.push(x),
+                            ConstantValue::Vector(v) => lanes.extend(v),
+                            _ => {
+                                return Err(Diagnostic::new("expected f32 components", span).into());
+                            }
+                        }
+                    }
+                    if lanes.len() == 1 {
+                        lanes.resize(n, lanes[0]);
+                    }
+                    if lanes.len() != n {
+                        return Err(Diagnostic::new("wrong component count", span).into());
+                    }
+                    self.values.push(ConstantValue::Vector(lanes));
+                }
                 Task::Index(span) => {
                     let index = self.pop();
                     let base = self.pop();
@@ -113,6 +133,16 @@ impl<'a> Evaluation<'a> {
                 }
                 Task::Field { name, span } => {
                     let base = self.pop();
+                    if let ConstantValue::Vector(v) = base {
+                        let lanes = crate::ast::swizzle(v.len(), name)
+                            .ok_or_else(|| Diagnostic::new("invalid swizzle", span))?;
+                        self.values.push(if lanes.len() == 1 {
+                            ConstantValue::F32(v[lanes[0]])
+                        } else {
+                            ConstantValue::Vector(lanes.iter().map(|i| v[*i]).collect())
+                        });
+                        continue;
+                    }
                     let ConstantValue::Struct {
                         name: struct_name,
                         fields,
@@ -293,6 +323,14 @@ impl<'a> Evaluation<'a> {
                     "constant expressions cannot call function `{name}`"
                 )));
             }
+            ExprKind::Conversion {
+                target: ValueType::Vector(n),
+                args,
+            } => {
+                self.tasks.push(Task::Vector(*n, self.values.len(), span));
+                self.tasks
+                    .extend(args.iter().rev().map(|arg| Task::Expression(arg, None)));
+            }
             ExprKind::Conversion { target, args } => {
                 if args.len() != 1 {
                     return Err(invalid(&format!(
@@ -377,6 +415,9 @@ fn boolean_error(op: BinaryOp, span: Span) -> Diagnostic {
 
 fn unary_value(op: UnaryOp, value: ConstantValue) -> Result<ConstantValue, &'static str> {
     match (op, value) {
+        (UnaryOp::Negate, ConstantValue::Vector(v)) => {
+            Ok(ConstantValue::Vector(v.into_iter().map(|x| -x).collect()))
+        }
         (UnaryOp::Negate, ConstantValue::I32(value)) => value
             .checked_neg()
             .map(ConstantValue::I32)

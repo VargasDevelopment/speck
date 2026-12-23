@@ -6,6 +6,7 @@ pub mod cli;
 pub mod codegen;
 pub mod dev;
 pub mod diagnostic;
+mod image_assets;
 pub mod keyboard;
 pub mod lexer;
 mod modules;

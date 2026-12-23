@@ -82,6 +82,16 @@ pub(crate) fn load(path: &Path) -> Result<(Program, SourceMap), AnalysisError> {
             .collect::<HashMap<_, _>>();
         let mut sound_diagnostics = Vec::new();
         for module in &mut modules {
+            for image in &mut module.program.images {
+                if let Err(message) =
+                    crate::image_assets::load(image, &module.directory, &mut loader.sources)
+                {
+                    sound_diagnostics.push(Diagnostic::new(
+                        format!("invalid image `{}`: {message}", image.name),
+                        image.span,
+                    ));
+                }
+            }
             for sound in &mut module.program.sounds {
                 sound.handle = handles[&sound.name];
                 let relative = Path::new(&sound.path);
@@ -94,7 +104,10 @@ pub(crate) fn load(path: &Path) -> Result<(Program, SourceMap), AnalysisError> {
                 }
                 let path = module.directory.join(relative);
                 match crate::audio_assets::load(&path, &mut loader.sources) {
-                    Ok(pcm) => sound.pcm = pcm,
+                    Ok((pcm, channels)) => {
+                        sound.pcm = pcm;
+                        sound.channels = channels;
+                    }
                     Err(message) => sound_diagnostics.push(Diagnostic::new(message, sound.span)),
                 }
             }
@@ -120,6 +133,7 @@ pub(crate) fn load(path: &Path) -> Result<(Program, SourceMap), AnalysisError> {
         let mut root = modules.remove(0).program;
         for module in modules {
             root.structs.extend(module.program.structs);
+            root.images.extend(module.program.images);
             root.sounds.extend(module.program.sounds);
             root.constants.extend(module.program.constants);
             root.globals.extend(module.program.globals);

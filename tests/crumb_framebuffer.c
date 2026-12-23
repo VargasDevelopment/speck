@@ -32,6 +32,11 @@ int main(void) {
     crumb_blend_rect(-1, -1, 3, 2, INT_MAX, INT_MIN, 13, 128);
     assert_pixel(0, 0, 128, 127, 13);
     assert_pixel(1, 0, 128, 127, 13);
+    assert(crumb_read_rgb(1, 0) == 0x807f0d);
+    assert(crumb_read_rgb(INT_MIN, INT_MAX) == 0);
+    assert(crumb_read_rgb(-1, 0) == 0);
+    assert(crumb_read_rgb(0, CRUMB_FRAMEBUFFER_HEIGHT) == 0);
+    assert(crumb_read_rgb(CRUMB_FRAMEBUFFER_WIDTH, 0) == 0);
     assert_pixel(2, 0, 0, 255, 12);
     assert_pixel(0, 1, 0, 255, 12);
     crumb_blend_rect(INT_MAX, 0, INT_MAX, 1, 9, 9, 9, 1);

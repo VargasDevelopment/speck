@@ -4,6 +4,7 @@ use crate::diagnostic::Span;
 pub enum ValueType {
     I32,
     F32,
+    Vector(usize),
     Bool,
     Struct(String),
     Array {
@@ -12,10 +13,40 @@ pub enum ValueType {
     },
 }
 
+pub(crate) fn swizzle(width: usize, name: &str) -> Option<Vec<usize>> {
+    if !(1..=4).contains(&name.len()) {
+        return None;
+    }
+    name.chars()
+        .map(|c| {
+            "xyzw"
+                .find(c)
+                .or_else(|| "rgba".find(c))
+                .filter(|i| *i < width)
+        })
+        .collect()
+}
+
 impl ValueType {
+    pub(crate) fn vector(name: &str) -> Option<Self> {
+        match name {
+            "vec2" => Some(Self::Vector(2)),
+            "vec3" => Some(Self::Vector(3)),
+            "vec4" => Some(Self::Vector(4)),
+            _ => None,
+        }
+    }
+    pub(crate) fn width(&self) -> Option<usize> {
+        match self {
+            Self::Vector(n) => Some(*n),
+            Self::F32 => Some(1),
+            _ => None,
+        }
+    }
     pub fn name(&self) -> String {
         match self {
             Self::I32 => "i32".into(),
+            Self::Vector(n) => format!("vec{n}"),
             Self::F32 => "f32".into(),
             Self::Bool => "bool".into(),
             Self::Struct(name) => name.clone(),
@@ -44,7 +75,7 @@ impl ValueType {
             Self::Array { element, length } => {
                 matches!(length, ArrayLength::Invalid) || element.has_invalid_array_length()
             }
-            Self::I32 | Self::F32 | Self::Bool | Self::Struct(_) => false,
+            Self::I32 | Self::F32 | Self::Vector(_) | Self::Bool | Self::Struct(_) => false,
         }
     }
 }
@@ -107,6 +138,7 @@ impl From<ValueType> for ReturnType {
 pub enum ConstantValue {
     I32(i32),
     F32(f32),
+    Vector(Vec<f32>),
     Bool(bool),
     Struct {
         name: String,
@@ -122,6 +154,7 @@ impl ConstantValue {
     pub fn ty(&self) -> ValueType {
         match self {
             Self::I32(_) => ValueType::I32,
+            Self::Vector(v) => ValueType::Vector(v.len()),
             Self::F32(_) => ValueType::F32,
             Self::Bool(_) => ValueType::Bool,
             Self::Struct { name, .. } => ValueType::Struct(name.clone()),
@@ -142,6 +175,7 @@ pub struct Program {
     pub title: String,
     pub title_span: Span,
     pub structs: Vec<StructDecl>,
+    pub images: Vec<ImageAsset>,
     pub sounds: Vec<SoundAsset>,
     pub constants: Vec<Constant>,
     pub globals: Vec<Global>,
@@ -149,7 +183,18 @@ pub struct Program {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ImageAsset {
+    pub name: String,
+    pub path: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct SoundAsset {
+    pub channels: u16,
     pub name: String,
     pub path: String,
     pub handle: i32,
@@ -191,6 +236,7 @@ pub struct Global {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FunctionKind {
+    Shader,
     Named,
     Start,
     Update,
@@ -251,6 +297,8 @@ pub enum StmtKind {
         upper: Expr,
         body: Block,
     },
+    Break,
+    Continue,
     Return(Option<Expr>),
 }
 

@@ -8,6 +8,7 @@ repository = "https://github.com/VargasDevelopment/speck"
 
 [dependencies]
 ctrlc = "3.5.2"
+png = "0.18"
 
 [profile.release]
 codegen-units = 1

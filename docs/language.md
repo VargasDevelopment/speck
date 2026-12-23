@@ -7,33 +7,35 @@ begins a line comment.
 ```text
 program       = "game" string resolution? ";"? declaration* EOF ;
 resolution    = "resolution" "(" integer "," integer ")" ;
-declaration   = import | struct | constant | global | function | start | update | draw ;
-module        = (import | struct | constant | global | function)* EOF ;
+declaration   = import | struct | constant | global | asset | function | start | update | draw ;
+module        = (import | struct | constant | global | asset | function)* EOF ;
 import        = "import" string "as" identifier ";"? ;
 name          = identifier ("::" identifier)? ;
 struct        = "struct" identifier "{" struct_field* "}" ;
 struct_field  = identifier ":" value_type ","? ;
 constant      = "const" identifier ":" value_type "=" expression ";"? ;
 global        = "let" identifier ":" value_type "=" expression ";"? ;
-function      = "fn" identifier "(" parameters? ")" "->" return_type block ;
+asset         = ("sound" | "image") identifier "=" string ";"?
+              | "image" identifier "(" integer "," integer ")" ";"? ;
+function      = ("fn" | "shader") identifier "(" parameters? ")" "->" return_type block ;
 parameters    = parameter ("," parameter)* ;
 parameter     = identifier ":" value_type ;
 start         = "start" block ;
 update        = "update" "(" identifier ":" value_type ")" block ;
 draw          = "draw" block ;
-value_type    = "i32" | "f32" | "bool" | name
+value_type    = "i32" | "f32" | "bool" | "vec2" | "vec3" | "vec4" | name
               | "[" value_type ";" array_length "]" ;
 array_length  = integer | name ;
 return_type   = value_type | "void" ;
 
 block         = "{" statement* "}" ;
-statement     = local | assignment | if | while | for | return
+statement     = local | assignment | if | while | for | return | ("break" | "continue") ";"?
               | expression ";"? ;
 local         = "let" identifier ":" value_type "=" expression ";"? ;
 assignment    = assignable ("=" | "+=" | "-=" | "*=" | "/=" | "%=")
                 expression ";"? ;
 assignable    = postfix ;
-if            = "if" expression block ("else" block)? ;
+if            = "if" expression block ("else" (block | if))? ;
 while         = "while" expression block ;
 for           = "for" identifier "in" expression ".." expression block ;
 return        = "return" expression? ";"? ;
@@ -66,8 +68,8 @@ conversion. The lexer uses longest-match rules for `+=`, `-=`, `*=`, `/=`, `%=`,
 ## Files and imports
 
 A game starts with its `game` title and owns the three lifecycle blocks.
-Other `.spk` files contain structs, constants, globals, named functions, and
-imports. They do not declare a game title, resolution, or lifecycle blocks.
+Other `.spk` files contain structs, constants, globals, assets, shaders,
+named functions and imports. They do not declare a game title, resolution, or lifecycle blocks.
 
 The optional game-header clause selects the logical framebuffer size:
 
@@ -131,7 +133,7 @@ There are no packages, selective exports, or reexports.
 
 ## Types and functions
 
-Speck's scalar value types are `i32`, `f32`, and `bool`. Fixed arrays and
+Speck's scalar value types are `i32`, `f32`, and `bool`. Vectors, fixed arrays and
 declared struct names are also value types as described below. Variables,
 constants, and parameters always declare a type. There are no implicit
 conversions, so this is invalid:
@@ -408,7 +410,7 @@ const DEBUG: bool = false
 
 Constant expressions support numeric and Boolean literals, unary `-` and `!`,
 other constants, arithmetic, comparisons, equality, `&&`, `||`, parentheses,
-and explicit numeric conversions. They cannot call functions, reference
+explicit numeric conversions, vector constructors and swizzles. They cannot call functions, reference
 mutable globals or runtime values, or use `void`. Integer `+`, `-`, `*`, `/`,
 `%`, and unary negation are checked for overflow. Every evaluated floating
 arithmetic result must remain finite. Overflow, division by zero (including
@@ -472,9 +474,9 @@ frames += 1
 ```
 
 The target must be a mutable local, parameter, global, indexed element path, or
-struct field path.
-The target and right operand must have the same numeric type; no conversion is
-inserted. The right expression is evaluated once, and the result is stored
+struct field path, including a single vector component.
+The right operand must match the target type. Vector arithmetic also accepts
+an `f32` right operand. The right expression is evaluated once, and the result is stored
 back. Constants and Boolean values cannot be compound-assignment targets.
 Assignment remains a statement and does not produce a value.
 
@@ -503,25 +505,66 @@ increments `i` by one. A lower bound greater than or equal to the upper bound
 therefore runs zero iterations. Negative bounds work normally. The two dots
 separate range bounds here. In `[..]` they denote zero fill. Speck has no
 range values. The loop has no inclusive bound, custom step, array-item
-iteration, or iterator protocol. Speck has no
-`break`, `continue`, or loop expression.
+iteration, or iterator protocol.
+
+Chain conditions using `else if`. Inside a `while` or `for`, `break` exits the
+innermost loop. `continue` skips the rest of this iteration. A `for` still
+increments its loop variable before the next test.
+
+## Vectors and math
+
+`vec2`, `vec3` and `vec4` hold two, three and four `f32` components.
+Use one `f32` to fill every lane or combine scalars and vectors with exactly
+the right total width. Vectors have value semantics in constants, globals,
+arrays, struct fields, parameters and return values. `[..]` zeroes every lane.
+A `vec3` occupies 16 bytes and has 16-byte alignment.
+
+```speck
+const WHITE: vec4 = vec4(1.0)
+let pos: vec2 = vec2(24.0, 80.0)
+let color: vec4 = vec4(WHITE.bgr * 0.5, 1.0)
+color.r += 0.25
+pos = pos.yx
+```
+
+Read one to four components with `xyzw` or `rgba`. Components may repeat.
+Only one component can be written at a time. Unary minus and binary
+`+ - * /` operate component by component. Use vectors of equal width or
+combine a vector with an `f32` on either side. Comparisons require scalars.
+
+The following runtime functions are available in ordinary code and shaders.
+A function declared in the current module takes precedence over a math
+function of the same name. Use an import alias to call another module's version.
+
+- `abs floor ceil fract sin cos tan exp exp2 log sqrt sign saturate` take an
+  `f32` or vector. Angles use radians. `fract(x)` subtracts the floor of x.
+  `saturate(x)` clamps to the interval from zero to one.
+- `min max pow mod step` take two arguments. `mod` uses floored division.
+  `step(edge, x)` returns zero below the edge and one otherwise.
+- `mix(a, b, t)` interpolates linearly. `clamp(x, lo, hi)` limits a value.
+  `smoothstep(lo, hi, x)` gives a smooth transition from zero to one.
+  These component-wise functions accept matching vectors and broadcast
+  scalar `f32` arguments across all components.
+- `dot(a, b)`, `length(v)` and `distance(a, b)` return `f32`.
+  `normalize(v)` returns zero for a zero vector. `cross(a, b)` requires
+  two `vec3` arguments. `atan2(y, x)` gives an angle in radians.
+- `abs min max clamp` also accept all-`i32` arguments and return `i32`.
 
 ## Periodic math
 
-`sin(angle: f32) -> f32` returns the sine of an angle in radians, using the
-host C library's single-precision `sinf`. Finite results lie in `[-1.0, 1.0]`;
+`sin(angle: f32) -> f32` returns the sine of an angle in radians, in single
+precision. Finite results lie in `[-1.0, 1.0]`;
 NaN and either infinity produce NaN. Finite results are approximate and are
 not guaranteed bit-identical across platforms. Keep animation phases bounded
 to preserve useful `f32` input precision during long runs.
 
-Like other builtins, `sin` is a runtime function, not a constant initializer.
-It requires an explicit `f32` argument; use `f32(integer)` when converting.
+`sin` is a runtime function. For a scalar argument, use `f32(integer)` when converting.
 
 ## Square roots
 
-`sqrt(value: f32) -> f32` uses single-precision `sqrtf`. It preserves signed
+`sqrt(value: f32) -> f32` computes a single-precision square root. It preserves signed
 zero and positive infinity. Negative nonzero arguments and NaN produce NaN.
-Like `sin`, it requires an explicit `f32` operand at runtime.
+Convert integer inputs explicitly with `f32`.
 
 ## CRuMB functions and graphics
 
@@ -545,13 +588,80 @@ channel is the nearest integer to
 `(source * alpha + destination * (255 - alpha)) / 255` in stored RGB space.
 Drawing order matters. The framebuffer itself stays opaque.
 
-Like other builtins, `sqrt` and `blend_rect` reserve their names for
+`read_rgb(x: i32, y: i32) -> i32` reads a pixel from the current logical
+framebuffer as `0xRRGGBB`. Out-of-bounds reads return black (zero). Reads see
+all preceding draws, including blends, in program order. There is no snapshot.
+For example, to mirror a scene in water, sample rows above the surface while
+drawing below it. Sampling uses the same coordinates on all presenters.
+
+Like other builtins, `sqrt`, `blend_rect` and `read_rgb` reserve their names for
 top-level declarations and import aliases. Rename any conflicting names
 when updating an older project.
 
 A quoted game title supplies metadata for the native window and storage.
 Inside expressions, [quoted literals](#compact-array-literals) supply fixed
 array contents.
+
+## Images and shaders
+
+```speck
+image ROCK = "art/rock.png"
+image LIGHT(960, 540)
+
+shader glow(p: vec2, centre: vec2, radius: f32, tint: vec3) -> vec4 {
+    let d: f32 = length(p - centre) / radius
+    return vec4(tint * saturate(1.0 - d), 0.0)
+}
+
+draw {
+    glow(LIGHT, vec4(0.0, 0.0, 960.0, 540.0), BLEND_ADD,
+         vec2(480.0, 270.0), 80.0, vec3(0.3, 0.8, 1.0))
+}
+```
+
+Each image declaration defines an immutable `i32` handle. A program can
+declare up to 96 images. Use an 8-bit RGB or RGBA PNG relative to the
+declaring file, or specify integer dimensions for a transparent black RGBA16F
+render target. Dimensions range from 1 to 8192 pixels per side. The compiler
+premultiplies PNG alpha and embeds the pixels without colour conversion.
+`SCREEN` is the framebuffer handle (-1). `image_size(handle)` returns
+a `vec2` in pixels and works in ordinary code and shaders.
+
+Call a shader with a target, a `vec4(x, y, width, height)` rectangle, a blend
+mode and the per-draw arguments. The call returns `void`. The runtime supplies
+the first shader parameter, a `vec2` pixel centre in target coordinates with y
+increasing downwards. The remaining parameters may be `i32`, `f32`, `bool`
+or vectors with at most 32 scalar components in total. The shader returns
+a `vec4` colour. Use `BLEND_NONE` (0) to replace, `BLEND_OVER` (1) for
+premultiplied source-over, `BLEND_ADD` (2) to add or `BLEND_MULTIPLY` (3)
+to multiply. See `examples/shader_glow.spk` for a complete program.
+
+Shaders and the helpers they call may read constants and globals. Each draw
+captures the globals it uses at the time of the call. Global writes, recursion,
+nested draws and effectful builtins are compile errors. In shader code,
+array indices clamp to the nearest valid element. Integer division and
+remainder by zero or with `INT_MIN` and -1 return zero.
+
+- `sample(handle, uv)` bilinearly filters normalized `vec2` coordinates
+  and clamps them to the edges. `sample_repeat(handle, uv)` wraps them.
+- `texel(handle, x, y)` reads integer pixel coordinates without filtering.
+  It returns transparent black outside the image.
+
+These three functions return `vec4` and are available only in shader code.
+Handles can vary at runtime. Sampling the draw target skips the draw with
+a diagnostic. In a program with shaders, `clear_rgb`, `fill_rect` and
+`blend_rect` update `SCREEN` in order. `read_rgb` can stall for the GPU.
+
+## Controllers
+
+`pad_connected()`, `pad_down(button)`, `pad_pressed(button)` and
+`pad_released(button)` return `bool`. Button IDs 0 through 15 are
+`PAD_A PAD_B PAD_X PAD_Y PAD_L1 PAD_R1 PAD_L2 PAD_R2 PAD_UP PAD_DOWN
+PAD_LEFT PAD_RIGHT PAD_START PAD_SELECT PAD_L3 PAD_R3` in order.
+
+`pad_axis(axis)` returns an `f32` from -1 to 1 with positive y down and no
+dead zone. IDs 0 through 5 are `PAD_LX PAD_LY PAD_RX PAD_RY PAD_LT PAD_RT`.
+`rumble(low, high, seconds)` takes three `f32` arguments.
 
 ## Audio
 
@@ -599,9 +709,9 @@ through the import alias, such as `music::TRACK`. A declaration acts as an
 immutable `i32` handle; quoted paths remain declaration syntax and do not add a
 string value type.
 
-The compiler accepts RIFF/WAVE files containing uncompressed mono PCM16 at
-48,000 Hz. Encoded files are limited to 32 MiB and decoded audio to 180 seconds.
-It rejects missing, malformed, compressed, stereo, differently sampled, empty,
+The compiler accepts RIFF/WAVE files containing uncompressed mono or stereo PCM16 at
+48,000 Hz. Encoded files are limited to 64 MiB and decoded audio to 300 seconds.
+It rejects missing, malformed, compressed, differently sampled, empty,
 or oversized assets at the declaration and includes asset files in `--watch`
 dependency tracking. Only PCM sample data is embedded, so the executable does
 not read the WAV or source tree at runtime.
@@ -622,6 +732,51 @@ bounds. Tracks stop at the end; there is no automatic looping. Pause and stop
 cannot be lost when the bounded audio command queue is full. On PPM and browser
 development backends all track operations are silent no-ops and
 `sound_position()` returns `0.0`.
+
+### Effects and channels
+
+`play(sound, volume, pan, pitch)` plays a one-shot sound. Up to 32 voices can
+overlap. The next call replaces the oldest voice. An existing module-local
+function named `play` takes precedence.
+
+- `channel_play(ch, sound, volume, looped)` starts a sound on channel 0–15.
+  Channels started in the same frame remain sample-locked.
+- `channel_stop(ch, fade_seconds)` fades out and stops a channel.
+- `channel_volume(ch, volume, seconds)` and
+  `channel_lowpass(ch, hertz, seconds)` change gain and filter cutoff.
+- `channel_position(ch) -> f32` reports the position in seconds.
+- `master_volume(volume, seconds)` adjusts the overall volume.
+
+Sound handles and channels are `i32`, `looped` is `bool`, and the other
+arguments are `f32`. Only `channel_position` returns a value. Using any of
+these functions or declaring a stereo sound selects stereo output in native
+playback and replay. Other programs retain mono output.
+
+## Mouse input
+
+- `mouse_x() -> f32` and `mouse_y() -> f32` return the pointer position in
+  screen pixels. The origin is the top left of the game image. X increases
+  rightward and Y downward. Coordinates can be fractional. They stay in the
+  game's units across window sizes and Retina scales. Points in the black
+  bars or outside the window can fall outside the framebuffer.
+- `mouse_down(button: i32) -> bool` reports whether a button is held.
+  `mouse_pressed(button: i32) -> bool` reports a press in this frame, even if
+  the button was released before the update. Use the predefined `i32`
+  constants `MOUSE_LEFT` (0), `MOUSE_RIGHT` (1) and `MOUSE_MIDDLE` (2).
+  Both queries return false for other IDs.
+- `show_cursor(visible: bool) -> void` sets system cursor visibility over
+  the focused window's content. The default is visible in a window and
+  hidden in full screen. Losing focus, leaving the content area or exiting
+  restores the system cursor. The setting applies again on return.
+
+Native macOS games sample the pointer before each focused update. Compare
+with the previous frame's coordinates to detect movement. Losing focus
+releases held buttons. A click that activates the window does not press a
+game button. See [mouse.spk](../examples/mouse.spk) for a custom crosshair.
+
+[Replay](replay.md#mouse) supplies mouse input on both hosts. The browser
+viewer and ordinary headless builds report `(0, 0)` and all buttons up.
+Cursor visibility has no effect outside the native window.
 
 ## Digital keyboard input and shutdown
 

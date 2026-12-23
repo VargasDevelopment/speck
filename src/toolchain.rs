@@ -234,15 +234,6 @@ enum Presenter {
 }
 
 impl Presenter {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Ppm => "ppm",
-            Self::Replay => "replay",
-            Self::DevelopmentStream => "stream",
-            Self::Cocoa => "cocoa",
-        }
-    }
-
     const fn source(self) -> &'static str {
         match self {
             Self::Ppm | Self::Replay => "present_ppm.c",
@@ -254,7 +245,9 @@ impl Presenter {
     const fn audio_sources(self) -> &'static [&'static str] {
         match self {
             Self::Cocoa => &["audio.c", "audio_macos.c"],
-            Self::Ppm | Self::Replay | Self::DevelopmentStream => &["audio_null.c"],
+            // Replay renders the mixer itself, and only while capturing audio.
+            Self::Replay => &["audio.c"],
+            Self::Ppm | Self::DevelopmentStream => &["audio_null.c"],
         }
     }
 
@@ -272,7 +265,7 @@ impl Presenter {
             Self::Ppm => &[],
             Self::Replay => &["-DCRUMB_REPLAY=1"],
             Self::DevelopmentStream => &["-DCRUMB_DEVELOPMENT=1", "-DCRUMB_PACED=1"],
-            Self::Cocoa => &["-DCRUMB_COCOA=1", "-DCRUMB_PACED=1"],
+            Self::Cocoa => &["-DCRUMB_COCOA=1", "-DCRUMB_DISPLAY_LINK=1"],
         }
     }
 
@@ -313,29 +306,23 @@ pub fn build(
     source_path: &Path,
     llvm_ir: &str,
     environment: &BuildEnvironment,
-    resolution: Resolution,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
-    build_with_presenter(
-        source_path,
-        llvm_ir,
-        environment,
-        Presenter::Ppm,
-        resolution,
-    )
+    build_with_presenter(source_path, llvm_ir, environment, Presenter::Ppm, program)
 }
 
 pub(crate) fn build_for_replay(
     source_path: &Path,
     llvm_ir: &str,
     environment: &BuildEnvironment,
-    resolution: Resolution,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
     build_with_presenter(
         source_path,
         llvm_ir,
         environment,
         Presenter::Replay,
-        resolution,
+        program,
     )
 }
 
@@ -343,14 +330,14 @@ pub fn build_for_development(
     source_path: &Path,
     llvm_ir: &str,
     environment: &BuildEnvironment,
-    resolution: Resolution,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
     build_with_presenter(
         source_path,
         llvm_ir,
         environment,
         Presenter::DevelopmentStream,
-        resolution,
+        program,
     )
 }
 
@@ -358,10 +345,10 @@ pub fn build_for_native(
     source_path: &Path,
     llvm_ir: &str,
     environment: &BuildEnvironment,
-    resolution: Resolution,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
     let presenter = Presenter::native_for_target(environment.target())?;
-    build_with_presenter(source_path, llvm_ir, environment, presenter, resolution)
+    build_with_presenter(source_path, llvm_ir, environment, presenter, program)
 }
 
 fn build_with_presenter(
@@ -369,7 +356,7 @@ fn build_with_presenter(
     llvm_ir: &str,
     environment: &BuildEnvironment,
     presenter: Presenter,
-    resolution: Resolution,
+    program: &crate::CheckedProgram,
 ) -> Result<BuildArtifacts, String> {
     let artifact_name = artifact_name(source_path)?;
     let output_name = format!("{artifact_name}{}", presenter.output_suffix());
@@ -391,13 +378,26 @@ fn build_with_presenter(
 
     let llvm_validation =
         validate_and_compile_ir(environment, &llvm_path, &bitcode_path, &object_path)?;
-    let crumb_objects = compile_runtime(environment, &build_dir, presenter, resolution)?;
+    let resolution = program.ast().resolution;
+    let features = Features::detect(environment.target, presenter, program);
+    let mut crumb_objects = compile_runtime(
+        environment,
+        &build_dir,
+        &output_name,
+        presenter,
+        resolution,
+        features,
+    )?;
+    if let Some(object) = compile_assets(environment, &build_dir, &output_name, program)? {
+        crumb_objects.push(object);
+    }
     link_executable(
         environment,
         &object_path,
         &crumb_objects,
         &executable_path,
         presenter,
+        features,
     )?;
 
     let size = fs::metadata(&executable_path)
@@ -555,11 +555,86 @@ fn combine_failures(earlier: Option<String>, clang_failure: String) -> String {
     }
 }
 
+fn compile_assets(
+    environment: &BuildEnvironment,
+    build_dir: &Path,
+    output_name: &str,
+    program: &crate::CheckedProgram,
+) -> Result<Option<PathBuf>, String> {
+    use std::fmt::Write;
+    let mut blobs = program.asset_blobs().peekable();
+    if blobs.peek().is_none() {
+        return Ok(None);
+    }
+    let scratch = crate::runtime_sources::ScratchDir::create(build_dir, "assets")?;
+    let (section, prefix) = match environment.target {
+        HostTarget::MacOsArm64 => (".section __TEXT,__const", "_"),
+        HostTarget::LinuxX86_64 => (".section .rodata", ""),
+    };
+    let mut assembly = format!("{section}\n");
+    for (index, (symbol, bytes)) in blobs.enumerate() {
+        let name = format!("spk-{index}.bin");
+        fs::write(scratch.directory.join(&name), bytes)
+            .map_err(|error| format!("could not stage asset {symbol}: {error}"))?;
+        writeln!(
+            assembly,
+            ".p2align 4\n.globl {prefix}{symbol}\n{prefix}{symbol}:\n.incbin \"{name}\""
+        )
+        .unwrap();
+    }
+    let source = scratch.directory.join("assets.s");
+    fs::write(&source, assembly).map_err(|error| format!("could not stage assets: {error}"))?;
+    let object = build_dir.join(format!("{output_name}_assets.o"));
+    let mut args = environment.target_args();
+    args.extend([
+        "-I".into(),
+        scratch.directory.as_os_str().to_owned(),
+        "-c".into(),
+        source.into_os_string(),
+        "-o".into(),
+        object.as_os_str().to_owned(),
+    ]);
+    run(environment, &environment.clang, args)?;
+    Ok(Some(object))
+}
+
+#[derive(Clone, Copy)]
+struct Features {
+    shaders: bool,
+    image_size: bool,
+    metal: bool,
+    pads: bool,
+}
+impl Features {
+    fn detect(target: HostTarget, presenter: Presenter, program: &crate::CheckedProgram) -> Self {
+        let shaders = !program.analysis.shaders.is_empty();
+        let calls = program.analysis.facts.iter().flat_map(|facts| &facts.calls);
+        let mut image_size = false;
+        let mut pads = false;
+        for (name, ..) in calls {
+            match name.as_str() {
+                "image_size" => image_size = true,
+                "pad_down" | "pad_pressed" | "pad_released" | "pad_axis" | "pad_connected"
+                | "rumble" => pads = true,
+                _ => {}
+            }
+        }
+        Self {
+            shaders,
+            image_size,
+            metal: shaders && target == HostTarget::MacOsArm64,
+            pads: presenter == Presenter::Cocoa && pads,
+        }
+    }
+}
+
 fn compile_runtime(
     environment: &BuildEnvironment,
     build_dir: &Path,
+    output_name: &str,
     presenter: Presenter,
     resolution: Resolution,
+    features: Features,
 ) -> Result<Vec<PathBuf>, String> {
     let runtime_sources = crate::runtime_sources::ScratchDir::materialize(build_dir)?;
     let crumb_dir = &runtime_sources.directory;
@@ -580,23 +655,31 @@ fn compile_runtime(
                 .iter()
                 .copied(),
         );
+    let sources = sources
+        .chain((features.shaders || features.image_size).then_some("gfx_cpu.c"))
+        .chain(features.metal.then_some("gfx_metal.m"))
+        .chain(features.pads.then_some("present_pad.m"));
+    let mut jobs = Vec::new();
     let mut objects = Vec::new();
-
     for source_name in sources {
         let source = crumb_dir.join(source_name);
         let object_stem = source_name
             .trim_end_matches(".c")
             .trim_end_matches(".m")
             .replace(['/', '\\'], "_");
+        // Programs built side by side compile the runtime with different switches.
         let object = build_dir.join(format!(
-            "crumb_{}_{object_stem}.{}",
-            presenter.name(),
+            "{output_name}_crumb_{object_stem}.{}",
             environment.target.object_extension()
         ));
         let mut args = environment.target_args();
         args.extend([
             OsString::from("-std=c11"),
-            OsString::from("-Os"),
+            OsString::from(if source_name == "gfx_cpu.c" {
+                "-O2"
+            } else {
+                "-Os"
+            }),
             OsString::from("-I"),
             crumb_dir.as_os_str().to_owned(),
         ]);
@@ -610,6 +693,18 @@ fn compile_runtime(
         args.extend(presenter.compile_definitions().iter().map(OsString::from));
         args.push(format!("-DCRUMB_FRAMEBUFFER_WIDTH={}", resolution.width()).into());
         args.push(format!("-DCRUMB_FRAMEBUFFER_HEIGHT={}", resolution.height()).into());
+        if features.shaders {
+            args.push("-DCRUMB_GFX".into());
+        }
+        if features.metal {
+            args.push("-DCRUMB_METAL".into());
+        }
+        if features.pads {
+            args.push("-DCRUMB_PADS".into());
+        }
+        if matches!(source_name, "gfx_metal.m" | "present_pad.m") {
+            args.push("-fobjc-arc".into());
+        }
         if source_name == presenter.source() {
             args.extend(presenter.source_compile_args().iter().map(OsString::from));
         }
@@ -619,9 +714,28 @@ fn compile_runtime(
             OsString::from("-o"),
             object.as_os_str().to_owned(),
         ]);
-        run(environment, &environment.clang, args)?;
+        jobs.push(args);
         objects.push(object);
     }
+    // Keep a bounded number of Clang processes and join before scratch cleanup.
+    let jobs = std::sync::Mutex::new(jobs.into_iter());
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    loop {
+                        let Some(args) = jobs.lock().unwrap().next() else {
+                            return Ok::<(), String>(());
+                        };
+                        run(environment, &environment.clang, args)?;
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .try_for_each(|worker| worker.join().expect("runtime worker panicked"))
+    })?;
     Ok(objects)
 }
 
@@ -631,6 +745,7 @@ fn link_executable(
     runtime_objects: &[PathBuf],
     executable: &Path,
     presenter: Presenter,
+    features: Features,
 ) -> Result<(), String> {
     let mut args = environment.target_args();
     args.push(game_object.as_os_str().to_owned());
@@ -642,6 +757,27 @@ fn link_executable(
     // Target libraries follow their referring objects for linker resolution.
     args.extend(environment.target.link_args().iter().map(OsString::from));
     args.extend(presenter.link_args().iter().map(OsString::from));
+    if features.metal {
+        args.extend(
+            [
+                "-framework",
+                "Metal",
+                "-framework",
+                "Foundation",
+                "-framework",
+                "QuartzCore",
+            ]
+            .map(OsString::from),
+        );
+    }
+    if features.shaders && environment.target == HostTarget::LinuxX86_64 {
+        args.push("-pthread".into());
+    }
+    if features.pads {
+        args.extend(
+            ["-framework", "GameController", "-framework", "CoreHaptics"].map(OsString::from),
+        );
+    }
     args.push(OsString::from("-o"));
     args.push(executable.as_os_str().to_owned());
     run(environment, &environment.clang, args)
@@ -886,7 +1022,10 @@ mod tests {
     fn presenter_selection_keeps_stream_code_out_of_normal_builds() {
         assert_eq!(Presenter::Ppm.source(), "present_ppm.c");
         assert_eq!(Presenter::DevelopmentStream.source(), "present_stream.c");
-        assert_ne!(Presenter::Ppm.name(), Presenter::DevelopmentStream.name());
+        assert_ne!(
+            Presenter::Ppm.output_suffix(),
+            Presenter::DevelopmentStream.output_suffix()
+        );
         assert!(Presenter::Ppm.compile_definitions().is_empty());
         assert!(Presenter::Ppm.link_args().is_empty());
     }
@@ -913,7 +1052,7 @@ mod tests {
         );
         assert_eq!(
             Presenter::Cocoa.compile_definitions(),
-            ["-DCRUMB_COCOA=1", "-DCRUMB_PACED=1"]
+            ["-DCRUMB_COCOA=1", "-DCRUMB_DISPLAY_LINK=1"]
         );
         assert_eq!(
             Presenter::Cocoa.link_args(),
@@ -930,6 +1069,7 @@ mod tests {
             Presenter::Cocoa.audio_sources(),
             ["audio.c", "audio_macos.c"]
         );
+        assert_eq!(Presenter::Replay.audio_sources(), ["audio.c"]);
         for presenter in [Presenter::Ppm, Presenter::DevelopmentStream] {
             assert_eq!(presenter.audio_sources(), ["audio_null.c"]);
             assert!(!presenter.link_args().contains(&"AudioToolbox"));

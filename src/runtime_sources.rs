@@ -6,6 +6,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 // These inputs travel with the compiler that selected them, including headers
 // and both supported hosts' presenters. They are never read from its build tree.
 const FILES: &[(&str, &[u8])] = &[
+    ("gfx.h", include_bytes!("../runtime/crumb/gfx.h")),
+    (
+        "gfx_internal.h",
+        include_bytes!("../runtime/crumb/gfx_internal.h"),
+    ),
+    ("gfx_cpu.c", include_bytes!("../runtime/crumb/gfx_cpu.c")),
+    (
+        "gfx_metal.m",
+        include_bytes!("../runtime/crumb/gfx_metal.m"),
+    ),
+    (
+        "audio_mix.h",
+        include_bytes!("../runtime/crumb/audio_mix.h"),
+    ),
+    (
+        "present_pad.m",
+        include_bytes!("../runtime/crumb/present_pad.m"),
+    ),
     ("crumb.c", include_bytes!("../runtime/crumb/crumb.c")),
     ("crumb.h", include_bytes!("../runtime/crumb/crumb.h")),
     ("keys.def", include_bytes!("../runtime/crumb/keys.def")),

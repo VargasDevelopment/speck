@@ -83,7 +83,7 @@ draw {}
     );
 
     let ir = speck::codegen::llvm::emit(&checked);
-    assert!(ir.contains("@spk_sound_asset_1 = private unnamed_addr constant [8 x i8]"));
+    assert!(ir.contains("@spk_sound_asset_1 = external constant [8 x i8]"));
     assert!(ir.contains("store i32 4, ptr %sample_count"));
     assert!(ir.contains("call void @crumb_sound_play(i32 1, float"));
     assert!(ir.contains("call float @crumb_sound_position()"));
@@ -162,14 +162,14 @@ fn sound_diagnostics_are_local_and_keep_missing_or_oversized_dependencies() {
 
     let oversized = work.path().join("oversized.wav");
     let file = fs::File::create(&oversized).unwrap();
-    file.set_len(32 * 1024 * 1024 + 1).unwrap();
+    file.set_len(64 * 1024 * 1024 + 1).unwrap();
     fs::write(
         &source,
         "game \"Bad\"\nsound TRACK = \"oversized.wav\"\nstart {} update(dt: f32) {} draw {}",
     )
     .unwrap();
     let failure = speck::analyze_path(&source).unwrap_err().to_string();
-    assert!(failure.contains("32 MiB encoded size limit"), "{failure}");
+    assert!(failure.contains("64 MiB encoded size limit"), "{failure}");
 }
 
 #[test]
@@ -186,4 +186,30 @@ fn source_only_analysis_rejects_resource_declarations_without_general_strings() 
         speck::analyze("game \"Memory\" start { print_i32(\"nope\") } update(dt: f32) {} draw {}")
             .is_err()
     );
+}
+
+#[test]
+fn stereo_lookup_counts_frames_and_new_calls_select_stereo() {
+    let work = support::workspace();
+    let mut bytes = wav(&[1, -1, 2, -2]);
+    bytes[22..24].copy_from_slice(&2u16.to_le_bytes());
+    bytes[28..32].copy_from_slice(&192000u32.to_le_bytes());
+    bytes[32..34].copy_from_slice(&4u16.to_le_bytes());
+    fs::write(work.path().join("two.wav"), bytes).unwrap();
+    let path = work.path().join("stereo.spk");
+    fs::write(
+        &path,
+        r#"game "Stereo" sound S="two.wav" start{}update(dt:f32){}draw{}"#,
+    )
+    .unwrap();
+    let prog = speck::analyze_path(&path).unwrap();
+    assert_eq!(prog.ast().sounds[0].channels, 2);
+    let ir = speck::codegen::llvm::emit(&prog);
+    assert!(ir.contains("store i32 2, ptr %sample_count"));
+    assert!(ir.contains("@spk_uses_stereo = constant i32 1"));
+    let ir = speck::compile_to_llvm(
+        r#"game "Calls" start {channel_play(0,1,1.0,true)} update(dt:f32){}draw{}"#,
+    )
+    .unwrap();
+    assert!(ir.contains("@spk_uses_stereo = constant i32 1"));
 }

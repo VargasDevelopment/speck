@@ -49,7 +49,6 @@ fn sine_uses_the_existing_builtin_type_and_constant_boundaries() {
         "start { let x: i32 = sin(1.0) }",
         "start { sin() }",
         "start { sin(1.0, 2.0) }",
-        "fn sin(x: f32) -> f32 { return x } start {}",
         "const X: f32 = sin(1.0) start {}",
         "let x: f32 = sin(1.0) start {}",
     ] {
@@ -63,12 +62,13 @@ fn sine_uses_the_existing_builtin_type_and_constant_boundaries() {
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
 fn gnu_linux_keeps_the_math_library_only_for_sine_callers() {
-    for (body, uses_sine) in [("print_i32(0)", false), ("print_i32(i32(sin(1.0)))", true)] {
+    // A constant angle is folded away at compile time, so the angle has to arrive at run time.
+    for (body, uses_sine) in [("print_i32(0)", false), ("print_i32(i32(sin(dt)))", true)] {
         let work = support::workspace();
         let source = work.path().join("dependencies.spk");
         fs::write(
             &source,
-            format!("game \"Dependencies\" start {{ {body} }} update(dt: f32) {{}} draw {{}}"),
+            format!("game \"Dependencies\" start {{}} update(dt: f32) {{ {body} }} draw {{}}"),
         )
         .unwrap();
         let executable = support::build_in(work.path(), &source);

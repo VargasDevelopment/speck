@@ -178,3 +178,13 @@ test('keyboard catalog names and constant naming boundaries have useful scopes',
     has(line('KEY_F_suffix'), 'KEY_F_suffix', 'variable.other.speck');
     has(line('prefix_KEY_F'), 'prefix_KEY_F', 'variable.other.speck');
 });
+
+test('shader, image and controller syntax', () => {
+    const header = line('shader glow(p: vec2) -> vec4 {');
+    has(header, 'glow', 'entity.name.function.speck');
+    has(header, 'vec2', 'storage.type.speck');
+    has(line('image LIGHT(640, 360)'), 'image', 'keyword.control.speck');
+    has(line('sample(LIGHT, uv)'), 'sample', 'support.function.speck');
+    has(line('if pad_pressed(PAD_A) { continue }'), 'PAD_A', 'support.constant.speck');
+    has(line('if ready { break }'), 'break', 'keyword.control.speck');
+});
