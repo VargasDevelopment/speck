@@ -39,11 +39,13 @@ pub(crate) fn load(
     }
     if frame.color_type == png::ColorType::Rgb {
         image.rgba = bytes
-            .chunks_exact(3)
-            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
             .collect();
     } else {
-        for pixel in bytes.chunks_exact_mut(4) {
+        for pixel in bytes.as_chunks_mut::<4>().0 {
             let alpha = u16::from(pixel[3]);
             for c in &mut pixel[..3] {
                 *c = ((u16::from(*c) * alpha + 127) / 255) as u8;
