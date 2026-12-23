@@ -356,12 +356,15 @@ The callback mixes one PCM track with procedural voices and publishes its sample
 position atomically. It performs no allocation, file I/O, locking, or logging.
 The null backend implements silent no-ops and reports position zero.
 
-`audio_macos.c` opens one AudioQueue with three 256-sample buffers. Audio starts
-before `spk_start`; an initialization failure cleans up and prints one warning
-without failing the game. All normal exits synchronously dispose the queue
-before resetting mixer storage. The SDK guarantees no subsequent callbacks
-when disposal returns outside a callback. A callback enqueue failure disables
-further effects without logging or tearing down hardware on the audio thread.
+`audio_macos.c` opens the default output AudioUnit. The device asks for as many
+frames as it needs and the callback renders exactly those. An earlier version kept
+three 256-frame buffers queued; devices that take more than 768 frames at once,
+such as Bluetooth headphones, emptied it and clicked. The unit follows the user's
+default device. Before it starts, CRuMB asks the system to read every embedded
+sound, so the audio thread does not wait for the disk. Audio starts before
+`spk_start`; an initialization failure cleans up and prints one warning without
+failing the game. All normal exits synchronously stop and dispose the unit before
+resetting mixer storage.
 
 ## Development browser presenter
 

@@ -97,6 +97,6 @@ fn native_audio_cleans_up_partial_initialization_and_active_callbacks() {
     assert_success("audio lifecycle test", &run);
     assert_eq!(
         String::from_utf8_lossy(&run.stderr),
-        "CRuMB could not initialize audio; continuing silently\n".repeat(8)
+        "CRuMB could not initialize audio; continuing silently\n".repeat(6)
     );
 }
